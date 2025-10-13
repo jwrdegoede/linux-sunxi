@@ -316,6 +316,8 @@ v4l2_async_nf_try_all_subdevs(struct v4l2_async_notifier *notifier);
 static int v4l2_async_create_ancillary_links(struct v4l2_async_notifier *n,
 					     struct v4l2_subdev *sd)
 {
+	lockdep_assert_held(&list_lock);
+
 #if IS_ENABLED(CONFIG_MEDIA_CONTROLLER)
 	struct media_link *link;
 
@@ -330,16 +332,32 @@ static int v4l2_async_create_ancillary_links(struct v4l2_async_notifier *n,
 		return 0;
 	}
 
-	link = media_create_ancillary_link(&n->sd->entity, &sd->entity);
+	if (sd->entity.function == MEDIA_ENT_F_LENS) {
+		dev_dbg(n->sd->dev, "Using %s VCM\n", dev_name(sd->dev));
+		n->sd->vcm = sd;
+		sd->sensor = n->sd;
+	}
 
-	return IS_ERR(link) ? PTR_ERR(link) : 0;
-#else
-	return 0;
+	link = media_create_ancillary_link(&n->sd->entity, &sd->entity);
+	if (IS_ERR(link)) {
+		sd->sensor = NULL;
+		n->sd->vcm = NULL;
+		return PTR_ERR(link);
+	}
 #endif
+	return 0;
 }
 
 static void v4l2_async_device_unregister_subdev(struct v4l2_subdev *sd)
 {
+	lockdep_assert_held(&list_lock);
+
+	if (sd->sensor)
+		sd->sensor->vcm = NULL;
+
+	if (sd->vcm)
+		sd->vcm->sensor = NULL;
+
 	v4l2_subdev_put_privacy_led(sd);
 	v4l2_device_unregister_subdev(sd);
 }

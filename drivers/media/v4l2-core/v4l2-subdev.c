@@ -175,10 +175,30 @@ static int v4l2_subdev_pre_stream_on(struct v4l2_subdev *sd)
 {
 	int ret;
 
+	/*
+	 * Power on the sensor first. This assumes that any I2C transfers for
+	 * the sensor are done from its enable_streams() op while for the VCM
+	 * the power-on will also involve I2C transfers for initialization and
+	 * restoring the last written focus control value.
+	 *
+	 * The sensor and VCM are often thightly coupled, sharing the I2C bus,
+	 * regulators, power-down GPIO, etc. and I2C transfers to the VCM might
+	 * fail because of the sensor pulling the I2C lanes down when off.
+	 */
 	if (sd->flags & V4L2_SUBDEV_FL_PM_RUNTIME) {
 		ret = pm_runtime_resume_and_get(sd->dev);
 		if (ret)
 			return ret;
+	}
+
+	if (sd->vcm && (sd->vcm->flags & V4L2_SUBDEV_FL_PM_RUNTIME)) {
+		ret = pm_runtime_resume_and_get(sd->vcm->dev);
+		if (ret) {
+			if (sd->flags & V4L2_SUBDEV_FL_PM_RUNTIME)
+				pm_runtime_put(sd->dev);
+
+			return ret;
+		}
 	}
 
 #if IS_REACHABLE(CONFIG_LEDS_CLASS)
@@ -196,6 +216,8 @@ static void v4l2_subdev_post_stream_off(struct v4l2_subdev *sd)
 	if (!IS_ERR_OR_NULL(sd->privacy_led))
 		led_set_brightness(sd->privacy_led, 0);
 #endif
+	if (sd->vcm && (sd->vcm->flags & V4L2_SUBDEV_FL_PM_RUNTIME))
+		pm_runtime_put_autosuspend(sd->vcm->dev);
 
 	if (sd->flags & V4L2_SUBDEV_FL_PM_RUNTIME)
 		pm_runtime_put_autosuspend(sd->dev);
