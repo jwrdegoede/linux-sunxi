@@ -14,6 +14,7 @@
 #include <linux/mm.h>
 #include <linux/module.h>
 #include <linux/overflow.h>
+#include <linux/pm_runtime.h>
 #include <linux/slab.h>
 #include <linux/string.h>
 #include <linux/types.h>
@@ -172,6 +173,14 @@ static int subdev_close(struct file *file)
 
 static int v4l2_subdev_pre_stream_on(struct v4l2_subdev *sd)
 {
+	int ret;
+
+	if (sd->flags & V4L2_SUBDEV_FL_PM_RUNTIME) {
+		ret = pm_runtime_resume_and_get(sd->dev);
+		if (ret)
+			return ret;
+	}
+
 #if IS_REACHABLE(CONFIG_LEDS_CLASS)
 	if (!IS_ERR_OR_NULL(sd->privacy_led))
 		led_set_brightness(sd->privacy_led,
@@ -187,6 +196,9 @@ static void v4l2_subdev_post_stream_off(struct v4l2_subdev *sd)
 	if (!IS_ERR_OR_NULL(sd->privacy_led))
 		led_set_brightness(sd->privacy_led, 0);
 #endif
+
+	if (sd->flags & V4L2_SUBDEV_FL_PM_RUNTIME)
+		pm_runtime_put_autosuspend(sd->dev);
 }
 
 static inline int check_which(u32 which)

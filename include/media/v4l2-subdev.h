@@ -994,6 +994,13 @@ struct v4l2_subdev_internal_ops {
  * - Multiple streams per pad are supported
  */
 #define V4L2_SUBDEV_FL_STREAMS			(1U << 4)
+/*
+ * Set this flag to make the v4l2-core automatically call
+ * pm_runtime_resume_and_get() on v4l2_subdev.dev before the first stream is
+ * enabled through the enable_streams() op and call pm_runtime_put_autosuspend()
+ * after the last stream is disabled.
+ */
+#define V4L2_SUBDEV_FL_PM_RUNTIME		(1U << 5)
 
 struct regulator_bulk_data;
 
