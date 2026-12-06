@@ -142,22 +142,6 @@ out:
 	return ret;
 }
 
-static int ad5823_open(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
-{
-	return pm_runtime_resume_and_get(sd->dev);
-}
-
-static int ad5823_close(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
-{
-	pm_runtime_put(sd->dev);
-	return 0;
-}
-
-static const struct v4l2_subdev_internal_ops ad5823_internal_ops = {
-	.open = ad5823_open,
-	.close = ad5823_close,
-};
-
 static const struct v4l2_subdev_ops ad5823_ops = { };
 
 static int ad5823_init_controls(struct ad5823_device *ad5823)
@@ -209,8 +193,8 @@ static int ad5823_probe(struct i2c_client *client)
 				     "getting regulator\n");
 
 	v4l2_i2c_subdev_init(&ad5823->sd, client, &ad5823_ops);
-	ad5823->sd.flags |= V4L2_SUBDEV_FL_HAS_DEVNODE;
-	ad5823->sd.internal_ops = &ad5823_internal_ops;
+	ad5823->sd.flags |= V4L2_SUBDEV_FL_HAS_DEVNODE |
+			    V4L2_SUBDEV_FL_PM_RUNTIME;
 
 	ret = ad5823_init_controls(ad5823);
 	if (ret)
