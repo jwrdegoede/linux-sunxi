@@ -266,6 +266,8 @@ static int dw9719_suspend(struct device *dev)
 	int ret;
 	int val;
 
+	dev_info(dev, "suspend\n");
+
 	for (val = dw9719->ctrls.focus->val; val >= 0;
 	     val -= DW9719_CTRL_STEPS) {
 		ret = dw9719_t_focus_abs(dw9719, val);
@@ -285,6 +287,8 @@ static int dw9719_resume(struct device *dev)
 	int current_focus = dw9719->ctrls.focus->val;
 	int ret;
 	int val;
+
+	dev_info(dev, "resume\n");
 
 	ret = dw9719_power_up(dw9719, false);
 	if (ret)

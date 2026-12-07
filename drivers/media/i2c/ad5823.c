@@ -85,6 +85,8 @@ static int ad5823_power_down(struct device *dev)
 	struct v4l2_subdev *sd = dev_get_drvdata(dev);
 	struct ad5823_device *ad5823 = to_ad5823_device(sd);
 
+	dev_info(dev, "power down\n");
+
 	return regulator_disable(ad5823->regulator);
 }
 
@@ -94,6 +96,8 @@ static int ad5823_power_up(struct device *dev)
 	struct ad5823_device *ad5823 = to_ad5823_device(sd);
 	u64 vcm_move_time, vcm_threshold;
 	int ret;
+
+	dev_info(dev, "power up\n");
 
 	/* Any Vdd stabilization delay should be handled by the regulator */
 	ret = regulator_enable(ad5823->regulator);

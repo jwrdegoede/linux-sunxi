@@ -677,6 +677,8 @@ static int ov5693_sensor_init(struct ov5693_device *ov5693)
 
 static void ov5693_sensor_powerdown(struct ov5693_device *ov5693)
 {
+	dev_info(ov5693->dev, "power down\n");
+
 	gpiod_set_value_cansleep(ov5693->reset, 1);
 	gpiod_set_value_cansleep(ov5693->powerdown, 1);
 
@@ -688,6 +690,8 @@ static void ov5693_sensor_powerdown(struct ov5693_device *ov5693)
 static int ov5693_sensor_powerup(struct ov5693_device *ov5693)
 {
 	int ret;
+
+	dev_info(ov5693->dev, "power up\n");
 
 	gpiod_set_value_cansleep(ov5693->reset, 1);
 	gpiod_set_value_cansleep(ov5693->powerdown, 1);
