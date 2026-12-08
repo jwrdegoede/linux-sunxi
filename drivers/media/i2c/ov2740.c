@@ -1000,22 +1000,12 @@ static int ov2740_set_stream(struct v4l2_subdev *sd, int enable)
 
 	sd_state = v4l2_subdev_lock_and_get_active_state(&ov2740->sd);
 
-	if (enable) {
-		ret = pm_runtime_resume_and_get(ov2740->dev);
-		if (ret < 0)
-			goto out_unlock;
-
+	if (enable)
 		ret = ov2740_start_streaming(ov2740);
-		if (ret)
-			pm_runtime_put(ov2740->dev);
-	} else {
+	else
 		ov2740_stop_streaming(ov2740);
-		pm_runtime_put(ov2740->dev);
-	}
 
-out_unlock:
 	v4l2_subdev_unlock_state(sd_state);
-
 	return ret;
 }
 
@@ -1405,7 +1395,8 @@ static int ov2740_probe(struct i2c_client *client)
 	}
 
 	ov2740->sd.state_lock = ov2740->ctrl_handler.lock;
-	ov2740->sd.flags |= V4L2_SUBDEV_FL_HAS_DEVNODE;
+	ov2740->sd.flags |= V4L2_SUBDEV_FL_HAS_DEVNODE |
+			    V4L2_SUBDEV_FL_PM_RUNTIME;
 	ov2740->sd.entity.ops = &ov2740_subdev_entity_ops;
 	ov2740->sd.entity.function = MEDIA_ENT_F_CAM_SENSOR;
 	ov2740->pad.flags = MEDIA_PAD_FL_SOURCE;
