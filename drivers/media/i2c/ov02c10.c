@@ -590,17 +590,13 @@ static int ov02c10_enable_streams(struct v4l2_subdev *sd,
 	const struct reg_sequence *reg_sequence;
 	int ret, sequence_length;
 
-	ret = pm_runtime_resume_and_get(ov02c10->dev);
-	if (ret)
-		return ret;
-
 	reg_sequence = mode->reg_sequence;
 	sequence_length = mode->sequence_length;
 	ret = regmap_multi_reg_write(ov02c10->regmap,
 				     reg_sequence, sequence_length);
 	if (ret) {
 		dev_err(ov02c10->dev, "failed to set mode\n");
-		goto out;
+		return ret;
 	}
 
 	reg_sequence = mode->lane_settings[ov02c10->mipi_lanes - 1];
@@ -609,19 +605,14 @@ static int ov02c10_enable_streams(struct v4l2_subdev *sd,
 				     reg_sequence, sequence_length);
 	if (ret) {
 		dev_err(ov02c10->dev, "failed to write lane settings\n");
-		goto out;
+		return ret;
 	}
 
 	ret = __v4l2_ctrl_handler_setup(ov02c10->sd.ctrl_handler);
 	if (ret)
-		goto out;
+		return ret;
 
-	ret = cci_write(ov02c10->regmap, OV02C10_REG_STREAM_CONTROL, 1, NULL);
-out:
-	if (ret)
-		pm_runtime_put(ov02c10->dev);
-
-	return ret;
+	return cci_write(ov02c10->regmap, OV02C10_REG_STREAM_CONTROL, 1, NULL);
 }
 
 static int ov02c10_disable_streams(struct v4l2_subdev *sd,
@@ -631,8 +622,6 @@ static int ov02c10_disable_streams(struct v4l2_subdev *sd,
 	struct ov02c10 *ov02c10 = to_ov02c10(sd);
 
 	cci_write(ov02c10->regmap, OV02C10_REG_STREAM_CONTROL, 0, NULL);
-	pm_runtime_put(ov02c10->dev);
-
 	return 0;
 }
 
@@ -932,7 +921,8 @@ static int ov02c10_probe(struct i2c_client *client)
 	}
 
 	ov02c10->sd.internal_ops = &ov02c10_internal_ops;
-	ov02c10->sd.flags |= V4L2_SUBDEV_FL_HAS_DEVNODE;
+	ov02c10->sd.flags |= V4L2_SUBDEV_FL_HAS_DEVNODE |
+			     V4L2_SUBDEV_FL_PM_RUNTIME;
 	ov02c10->sd.entity.ops = &ov02c10_subdev_entity_ops;
 	ov02c10->sd.entity.function = MEDIA_ENT_F_CAM_SENSOR;
 	ov02c10->pad.flags = MEDIA_PAD_FL_SOURCE;
