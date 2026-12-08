@@ -1006,11 +1006,8 @@ static int ov2740_set_stream(struct v4l2_subdev *sd, int enable)
 			goto out_unlock;
 
 		ret = ov2740_start_streaming(ov2740);
-		if (ret) {
-			enable = 0;
-			ov2740_stop_streaming(ov2740);
+		if (ret)
 			pm_runtime_put(ov2740->dev);
-		}
 	} else {
 		ov2740_stop_streaming(ov2740);
 		pm_runtime_put(ov2740->dev);
