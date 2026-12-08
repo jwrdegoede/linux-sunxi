@@ -34,8 +34,10 @@
  *    the battery driver's data struct.
  * 2. Use adc_battery_helper_props[] or add the above properties to
  *    the list of properties in power_supply_desc
- * 3. Call adc_battery_helper_init() after registering the power_supply and
- *    before returning from the probe() function
+ * 3. Call adc_battery_helper_init() before registering the power_supply and
+ *    adc_battery_helper_start() after registering it, before returning from
+ *    the probe() function. Until adc_battery_helper_start() the work is
+ *    disabled; external_power_changed() calls before then do not queue it
  * 4. Use adc_battery_helper_get_prop() as the power-supply's get_property()
  *    method, or call it for the above properties.
  * 5. Use adc_battery_helper_external_power_changed() as the power-supply's
@@ -43,8 +45,8 @@
  * 6. Use adc_battery_helper_[suspend|resume]() as suspend-resume methods or
  *    call them from the driver's suspend-resume methods.
  *
- * The provided get_voltage_and_current_now() method will be called by this
- * helper at adc_battery_helper_init() time and later.
+ * The provided get_voltage_and_current_now() method may be called by this
+ * helper as soon as the power_supply is registered.
  *
  * Copyright (c) 2021-2025 Hans de Goede <hansg@kernel.org>
  */
@@ -250,7 +252,7 @@ void adc_battery_helper_external_power_changed(struct power_supply *psy)
 {
 	struct adc_battery_helper *help = power_supply_get_drvdata(psy);
 
-	dev_dbg(help->psy->dev.parent, "external power changed\n");
+	dev_dbg(psy->dev.parent, "external power changed\n");
 	mod_delayed_work(system_percpu_wq, &help->work, SETTLE_TIME);
 }
 EXPORT_SYMBOL_GPL(adc_battery_helper_external_power_changed);
@@ -264,14 +266,12 @@ static void adc_battery_helper_start_work(struct adc_battery_helper *help)
 	flush_delayed_work(&help->work);
 }
 
-int adc_battery_helper_init(struct adc_battery_helper *help, struct power_supply *psy,
+int adc_battery_helper_init(struct adc_battery_helper *help, struct device *dev,
 			    adc_battery_helper_get_func get_voltage_and_current_now,
 			    struct gpio_desc *charge_finished_gpio)
 {
-	struct device *dev = psy->dev.parent;
 	int ret;
 
-	help->psy = psy;
 	help->get_voltage_and_current_now = get_voltage_and_current_now;
 	help->charge_finished = charge_finished_gpio;
 
@@ -282,6 +282,18 @@ int adc_battery_helper_init(struct adc_battery_helper *help, struct power_supply
 	ret = devm_delayed_work_autocancel(dev, &help->work, adc_battery_helper_work);
 	if (ret)
 		return ret;
+
+	/* The work needs help->psy, adc_battery_helper_start() enables it */
+	disable_delayed_work(&help->work);
+	return 0;
+}
+EXPORT_SYMBOL_GPL(adc_battery_helper_init);
+
+int adc_battery_helper_start(struct adc_battery_helper *help, struct power_supply *psy)
+{
+	struct device *dev = psy->dev.parent;
+
+	help->psy = psy;
 
 	if (!help->psy->battery_info ||
 	    help->psy->battery_info->factory_internal_resistance_uohm == -EINVAL ||
@@ -299,10 +311,11 @@ int adc_battery_helper_init(struct adc_battery_helper *help, struct power_supply
 	help->intern_res_avg_index = 1;
 	help->intern_res_poll_count = 1;
 
+	enable_delayed_work(&help->work);
 	adc_battery_helper_start_work(help);
 	return 0;
 }
-EXPORT_SYMBOL_GPL(adc_battery_helper_init);
+EXPORT_SYMBOL_GPL(adc_battery_helper_start);
 
 int adc_battery_helper_suspend(struct device *dev)
 {

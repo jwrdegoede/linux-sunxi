@@ -152,6 +152,11 @@ static int ug3105_probe(struct i2c_client *client)
 	/* Datasheet says 8.1 uV per unit for the current ADC */
 	chip->ua_per_unit = 8100000 / curr_sense_res_uohm;
 
+	ret = adc_battery_helper_init(&chip->helper, dev,
+				      ug3105_get_voltage_and_current_now, NULL);
+	if (ret)
+		goto stop;
+
 	psy_cfg.drv_data = chip;
 	chip->psy = devm_power_supply_register(dev, &ug3105_psy_desc, &psy_cfg);
 	if (IS_ERR(chip->psy)) {
@@ -159,8 +164,7 @@ static int ug3105_probe(struct i2c_client *client)
 		goto stop;
 	}
 
-	ret = adc_battery_helper_init(&chip->helper, chip->psy,
-				      ug3105_get_voltage_and_current_now, NULL);
+	ret = adc_battery_helper_start(&chip->helper, chip->psy);
 	if (ret)
 		goto stop;
 

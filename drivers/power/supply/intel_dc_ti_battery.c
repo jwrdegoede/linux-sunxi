@@ -363,14 +363,18 @@ static int dc_ti_battery_probe(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, chip);
 
+	ret = adc_battery_helper_init(&chip->helper, dev,
+				      dc_ti_battery_get_voltage_and_current_now,
+				      charge_finished);
+	if (ret)
+		return ret;
+
 	psy_cfg.drv_data = chip;
 	chip->psy = devm_power_supply_register(dev, &dc_ti_battery_psy_desc, &psy_cfg);
 	if (IS_ERR(chip->psy))
 		return PTR_ERR(chip->psy);
 
-	return adc_battery_helper_init(&chip->helper, chip->psy,
-				       dc_ti_battery_get_voltage_and_current_now,
-				       charge_finished);
+	return adc_battery_helper_start(&chip->helper, chip->psy);
 }
 
 static DEFINE_RUNTIME_DEV_PM_OPS(dc_ti_battery_pm_ops, adc_battery_helper_suspend,
