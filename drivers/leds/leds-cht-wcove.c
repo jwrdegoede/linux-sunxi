@@ -374,6 +374,9 @@ static int cht_wc_leds_probe(struct platform_device *pdev)
 	case INTEL_CHT_WC_LENOVO_YOGABOOK1:
 		leds->leds[0].cdev.default_trigger = "bq27542-0-charging-blink-full-solid";
 		break;
+	case INTEL_CHT_WC_LENOVO_YT3_X90:
+		/* Charging LED is not controlled by the Whiskey Cove PMIC */
+		break;
 	default:
 		dev_warn(&pdev->dev, "Unknown model, no default charging trigger\n");
 		break;
