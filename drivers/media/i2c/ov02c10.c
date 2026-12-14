@@ -423,6 +423,8 @@ static int ov02c10_set_ctrl(struct v4l2_ctrl *ctrl)
 	if (ctrl->id == V4L2_CID_VBLANK) {
 		/* Update max exposure while meeting expected vblanking */
 		exposure_max = height + ctrl->val - OV02C10_EXPOSURE_MAX_MARGIN;
+		pr_info("update vblank to %d, new expo range %lld - %lld\n",
+			ctrl->val, ov02c10->exposure->minimum, exposure_max);
 		__v4l2_ctrl_modify_range(ov02c10->exposure,
 					 ov02c10->exposure->minimum,
 					 exposure_max, ov02c10->exposure->step,
@@ -445,11 +447,13 @@ static int ov02c10_set_ctrl(struct v4l2_ctrl *ctrl)
 		break;
 
 	case V4L2_CID_EXPOSURE:
+		pr_info("write exposure %d\n", ctrl->val);
 		cci_write(ov02c10->regmap, OV02C10_REG_EXPOSURE,
 			  ctrl->val, &ret);
 		break;
 
 	case V4L2_CID_VBLANK:
+		pr_info("write blank %d\n", height + ctrl->val);
 		cci_write(ov02c10->regmap, OV02C10_REG_VTS, height + ctrl->val,
 			  &ret);
 		break;
