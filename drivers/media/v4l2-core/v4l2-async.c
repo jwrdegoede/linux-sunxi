@@ -338,6 +338,12 @@ static int v4l2_async_create_ancillary_links(struct v4l2_async_notifier *n,
 #endif
 }
 
+static void v4l2_async_device_unregister_subdev(struct v4l2_subdev *sd)
+{
+	v4l2_subdev_put_privacy_led(sd);
+	v4l2_device_unregister_subdev(sd);
+}
+
 static int v4l2_async_match_notify(struct v4l2_async_notifier *notifier,
 				   struct v4l2_device *v4l2_dev,
 				   struct v4l2_subdev *sd,
@@ -395,7 +401,7 @@ err_call_unbind:
 
 err_unregister_subdev:
 	if (registered)
-		v4l2_device_unregister_subdev(sd);
+		v4l2_async_device_unregister_subdev(sd);
 
 	return ret;
 }
@@ -474,7 +480,7 @@ static void v4l2_async_unbind_subdev_one(struct v4l2_async_notifier *notifier,
 	list_move_tail(&asc->asc_entry, &notifier->waiting_list);
 	if (list_is_singular(&asc->asc_subdev_entry)) {
 		v4l2_async_nf_call_unbind(notifier, asc->sd, asc);
-		v4l2_device_unregister_subdev(asc->sd);
+		v4l2_async_device_unregister_subdev(asc->sd);
 		asc->sd = NULL;
 	}
 	list_del(&asc->asc_subdev_entry);
@@ -887,8 +893,6 @@ void v4l2_async_unregister_subdev(struct v4l2_subdev *sd)
 	if (!sd->async_list.next)
 		return;
 
-	v4l2_subdev_put_privacy_led(sd);
-
 	mutex_lock(&list_lock);
 
 	__v4l2_async_nf_unregister(sd->subdev_notifier);
@@ -904,7 +908,7 @@ void v4l2_async_unregister_subdev(struct v4l2_subdev *sd)
 			 * the sub-device may still well be registered.
 			 * Unregister it now.
 			 */
-			v4l2_device_unregister_subdev(sd);
+			v4l2_async_device_unregister_subdev(sd);
 		} else {
 			list_for_each_entry_safe(asc, asc_tmp, &sd->asc_list,
 						 asc_subdev_entry)
