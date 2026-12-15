@@ -716,7 +716,7 @@ fail_power:
 	return ret;
 }
 
-static int __maybe_unused ov5693_sensor_suspend(struct device *dev)
+static int ov5693_sensor_suspend(struct device *dev)
 {
 	struct v4l2_subdev *sd = dev_get_drvdata(dev);
 	struct ov5693_device *ov5693 = to_ov5693_sensor(sd);
@@ -726,7 +726,7 @@ static int __maybe_unused ov5693_sensor_suspend(struct device *dev)
 	return 0;
 }
 
-static int __maybe_unused ov5693_sensor_resume(struct device *dev)
+static int ov5693_sensor_resume(struct device *dev)
 {
 	struct v4l2_subdev *sd = dev_get_drvdata(dev);
 	struct ov5693_device *ov5693 = to_ov5693_sensor(sd);
@@ -1417,9 +1417,8 @@ static void ov5693_remove(struct i2c_client *client)
 	pm_runtime_set_suspended(&client->dev);
 }
 
-static const struct dev_pm_ops ov5693_pm_ops = {
-	SET_RUNTIME_PM_OPS(ov5693_sensor_suspend, ov5693_sensor_resume, NULL)
-};
+static DEFINE_RUNTIME_DEV_PM_OPS(ov5693_pm_ops, ov5693_sensor_suspend,
+				 ov5693_sensor_resume, NULL);
 
 static const struct acpi_device_id ov5693_acpi_match[] = {
 	{ .id = "INT33BE" },
@@ -1439,7 +1438,7 @@ static struct i2c_driver ov5693_driver = {
 		.name = "ov5693",
 		.acpi_match_table = ov5693_acpi_match,
 		.of_match_table = ov5693_of_match,
-		.pm = &ov5693_pm_ops,
+		.pm = pm_ptr(&ov5693_pm_ops),
 	},
 	.probe = ov5693_probe,
 	.remove = ov5693_remove,
