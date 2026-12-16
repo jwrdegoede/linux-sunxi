@@ -1349,7 +1349,7 @@ static struct i2c_driver imx355_i2c_driver = {
 		.name = "imx355",
 		.acpi_match_table = ACPI_PTR(imx355_acpi_ids),
 		.of_match_table = imx355_match_table,
-		.pm = &imx355_pm_ops,
+		.pm = pm_ptr(&imx355_pm_ops),
 	},
 	.probe = imx355_probe,
 	.remove = imx355_remove,
