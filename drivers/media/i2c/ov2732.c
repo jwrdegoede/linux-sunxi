@@ -780,7 +780,7 @@ static struct i2c_driver ov2732_i2c_driver = {
 	.driver = {
 		.name = "ov2732",
 		.of_match_table = ov2732_of_match,
-		.pm = pm_sleep_ptr(&ov2732_pm_ops),
+		.pm = pm_ptr(&ov2732_pm_ops),
 	},
 	.probe = ov2732_probe,
 	.remove = ov2732_remove,
