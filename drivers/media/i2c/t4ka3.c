@@ -1052,7 +1052,7 @@ static struct i2c_driver t4ka3_driver = {
 	.driver = {
 		.name = "t4ka3",
 		.acpi_match_table = ACPI_PTR(t4ka3_acpi_match),
-		.pm = pm_sleep_ptr(&t4ka3_pm_ops),
+		.pm = pm_ptr(&t4ka3_pm_ops),
 	},
 	.probe = t4ka3_probe,
 	.remove = t4ka3_remove,
