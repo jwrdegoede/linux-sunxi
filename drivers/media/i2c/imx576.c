@@ -1091,7 +1091,7 @@ MODULE_DEVICE_TABLE(of, imx576_of_match);
 static struct i2c_driver imx576_driver = {
 	.driver = {
 		.name = "imx576",
-		.pm = &imx576_pm_ops,
+		.pm = pm_ptr(&imx576_pm_ops),
 		.of_match_table = imx576_of_match,
 	},
 	.probe = imx576_probe,
