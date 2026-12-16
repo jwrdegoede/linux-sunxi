@@ -982,7 +982,7 @@ static struct i2c_driver imx471_i2c_driver = {
 	.driver = {
 		.name = "imx471",
 		.acpi_match_table = ACPI_PTR(imx471_acpi_ids),
-		.pm = pm_sleep_ptr(&imx471_pm_ops),
+		.pm = pm_ptr(&imx471_pm_ops),
 	},
 	.probe = imx471_probe,
 	.remove = imx471_remove,
