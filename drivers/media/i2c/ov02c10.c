@@ -994,7 +994,7 @@ MODULE_DEVICE_TABLE(of, ov02c10_of_match);
 static struct i2c_driver ov02c10_i2c_driver = {
 	.driver = {
 		.name = "ov02c10",
-		.pm = pm_sleep_ptr(&ov02c10_pm_ops),
+		.pm = pm_ptr(&ov02c10_pm_ops),
 		.acpi_match_table = ACPI_PTR(ov02c10_acpi_ids),
 		.of_match_table = ov02c10_of_match,
 	},
