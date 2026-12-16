@@ -446,7 +446,7 @@ static DEFINE_RUNTIME_DEV_PM_OPS(dw9719_pm_ops, dw9719_suspend, dw9719_resume,
 static struct i2c_driver dw9719_i2c_driver = {
 	.driver = {
 		.name = "dw9719",
-		.pm = pm_sleep_ptr(&dw9719_pm_ops),
+		.pm = pm_ptr(&dw9719_pm_ops),
 		.of_match_table = dw9719_of_table,
 	},
 	.probe = dw9719_probe,
