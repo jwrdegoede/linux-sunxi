@@ -767,7 +767,7 @@ MODULE_DEVICE_TABLE(acpi, gc0310_acpi_match);
 static struct i2c_driver gc0310_driver = {
 	.driver = {
 		.name = "gc0310",
-		.pm = pm_sleep_ptr(&gc0310_pm_ops),
+		.pm = pm_ptr(&gc0310_pm_ops),
 		.acpi_match_table = gc0310_acpi_match,
 	},
 	.probe = gc0310_probe,
