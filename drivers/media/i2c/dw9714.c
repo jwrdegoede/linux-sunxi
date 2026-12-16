@@ -311,7 +311,13 @@ static const struct of_device_id dw9714_of_table[] = {
 };
 MODULE_DEVICE_TABLE(of, dw9714_of_table);
 
+static int dw9714_prepare(struct device *dev)
+{
+	return 1; /* Always allow direct-complete */
+}
+
 static const struct dev_pm_ops dw9714_pm_ops = {
+	.prepare = dw9714_prepare,
 	SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend, pm_runtime_force_resume)
 	RUNTIME_PM_OPS(dw9714_vcm_suspend, dw9714_vcm_resume, NULL)
 };
