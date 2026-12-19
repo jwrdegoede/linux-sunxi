@@ -29770,6 +29770,12 @@ F:	drivers/media/v4l2-core/v4l2-isp.c
 F:	include/media/v4l2-isp.h
 F:	include/uapi/linux/media/v4l2-isp.h
 
+V4L2 MODE-LIST BASED CAMERA SENSOR DRIVER FRAMEWORK
+M:	Hans de Goede <hansg@kernel.org>
+L:	linux-media@vger.kernel.org
+F:	drivers/media/v4l2-core/v4l2-ml-sensor.c
+F:	include/media/v4l2-ml-sensor.h
+
 VERISILICON IOMMU DRIVER
 M:	Benjamin Gaignard <benjamin.gaignard@collabora.com>
 L:	iommu@lists.linux.dev
