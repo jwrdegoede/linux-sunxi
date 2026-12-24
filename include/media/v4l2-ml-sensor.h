@@ -69,6 +69,14 @@ struct v4l2_ml_sensor_mode {
 #define V4L2_ML_SENSOR_FL_FIXED_LEGACY_CLK			BIT(1)
 /* During power-up set powerdown GPIO to 0 after the reset GPIO */
 #define V4L2_ML_SENSOR_FL_SET_POWERDOWN_AFTER_RESET		BIT(2)
+/* Sensor supports hflip/mirroring */
+#define V4L2_ML_SENSOR_FL_HFLIP					BIT(3)
+/* Sensor supports vflip */
+#define V4L2_ML_SENSOR_FL_VFLIP					BIT(4)
+/* Flipping changes the Bayer pattern layout */
+#define V4L2_ML_SENSOR_FL_FLIP_MODIFY_LAYOUT			BIT(5)
+/* Grab (disable) flip controls during streaming */
+#define V4L2_ML_SENSOR_FL_GRAB_FLIP				BIT(6)
 
 /* This entire structure should always be declared const */
 struct v4l2_ml_sensor_desc {
@@ -162,6 +170,8 @@ struct v4l2_ml_sensor_data {
 	struct v4l2_ctrl *vblank;
 	struct v4l2_ctrl *hblank;
 	struct v4l2_ctrl *exposure;
+	struct v4l2_ctrl *hflip;
+	struct v4l2_ctrl *vflip;
 	/* CCI link info */
 	int lanes;
 	int link_freq_index;

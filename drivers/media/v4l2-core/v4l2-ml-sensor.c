@@ -26,6 +26,14 @@
 #include <media/v4l2-ml-sensor.h>
 #include <media/v4l2-subdev.h>
 
+struct v4l2_ml_sensor_fmt_info {
+	u32 code;
+	bool line0_blue;
+	bool pixel0_green;
+	int bpp;
+	bool mono;
+};
+
 static bool filter_mode_by_mipi_cfg(const void *array, size_t index,
 				    const void *context)
 {
@@ -47,26 +55,162 @@ v4l2_ml_sensor_first_supported_mode(struct v4l2_ml_sensor_data *mls)
 	return NULL;
 }
 
-/* Return a supported v4l2_mbus_pixelcode, prefering "req" code */
-static u32 v4l2_ml_sensor_get_code(struct v4l2_ml_sensor_data *mls, u32 req)
+static const struct v4l2_ml_sensor_fmt_info v4l2_ml_sensor_fmt_info[] = {
+	/* code,                      line0_blue, pixel0_green, bpp, mono */
+	{ MEDIA_BUS_FMT_SRGGB8_1X8,   false,      false,        8,   false },
+	{ MEDIA_BUS_FMT_SGRBG8_1X8,   false,      true,         8,   false },
+	{ MEDIA_BUS_FMT_SBGGR8_1X8,   true,       false,        8,   false },
+	{ MEDIA_BUS_FMT_SGBRG8_1X8,   true,       true,         8,   false },
+	{ MEDIA_BUS_FMT_SRGGB10_1X10, false,      false,       10,   false },
+	{ MEDIA_BUS_FMT_SGRBG10_1X10, false,      true,        10,   false },
+	{ MEDIA_BUS_FMT_SBGGR10_1X10, true,       false,       10,   false },
+	{ MEDIA_BUS_FMT_SGBRG10_1X10, true,       true,        10,   false },
+	{ MEDIA_BUS_FMT_Y8_1X8,       false,      false,        8,   true  },
+	{ MEDIA_BUS_FMT_Y10_1X10,     false,      false,       10,   true  },
+};
+
+static const struct v4l2_ml_sensor_fmt_info *
+__v4l2_ml_sensor_get_fmt_info(u32 code, bool no_fail)
 {
+	for (int i = 0; i < ARRAY_SIZE(v4l2_ml_sensor_fmt_info); i++) {
+		if (v4l2_ml_sensor_fmt_info[i].code == code)
+			return &v4l2_ml_sensor_fmt_info[i];
+	}
+
+	if (WARN_ON(no_fail))
+		return &v4l2_ml_sensor_fmt_info[0];
+
+	return NULL;
+}
+
+static const struct v4l2_ml_sensor_fmt_info *
+v4l2_ml_sensor_get_fmt_info(u32 code)
+{
+	return __v4l2_ml_sensor_get_fmt_info(code, false);
+}
+
+static const struct v4l2_ml_sensor_fmt_info *
+v4l2_ml_sensor_get_fmt_info_no_fail(u32 code)
+{
+	return __v4l2_ml_sensor_get_fmt_info(code, true);
+}
+
+/* Must only be called with supported bpp values */
+static const struct v4l2_ml_sensor_fmt_info *
+v4l2_ml_sensor_get_fmt_info_by_layout(bool line0_blue, bool pixel0_green,
+				      int bpp)
+{
+	for (int i = 0; i < ARRAY_SIZE(v4l2_ml_sensor_fmt_info); i++) {
+		if (v4l2_ml_sensor_fmt_info[i].line0_blue == line0_blue &&
+		    v4l2_ml_sensor_fmt_info[i].pixel0_green == pixel0_green &&
+		    v4l2_ml_sensor_fmt_info[i].bpp == bpp &&
+		    !v4l2_ml_sensor_fmt_info[i].mono)
+			return &v4l2_ml_sensor_fmt_info[i];
+	}
+
+	WARN_ON(1);
+	return &v4l2_ml_sensor_fmt_info[0];
+}
+
+/* Must be called with a supported v4l2_mbus_pixelcode */
+static u32 v4l2_ml_sensor_adjust_code_for_flip(struct v4l2_ml_sensor_data *mls,
+					       u32 code)
+{
+	const struct v4l2_ml_sensor_fmt_info *info;
+	bool line0_blue;
+	bool pixel0_green;
+
+	if (!(mls->desc->flags & V4L2_ML_SENSOR_FL_FLIP_MODIFY_LAYOUT))
+		return code;
+
+	info = v4l2_ml_sensor_get_fmt_info_no_fail(code);
+	/* Mono sensors must not use V4L2_ML_SENSOR_FL_FLIP_MODIFY_LAYOUT */
+	if (WARN_ON(info->mono))
+		return code;
+
+	line0_blue = info->line0_blue;
+	pixel0_green = info->pixel0_green;
+
+	if (mls->vflip && mls->vflip->val)
+		line0_blue = !line0_blue;
+
+	if (mls->hflip && mls->hflip->val)
+		pixel0_green = !pixel0_green;
+
+	return v4l2_ml_sensor_get_fmt_info_by_layout(line0_blue, pixel0_green,
+						     info->bpp)->code;
+}
+
+static u32 __v4l2_ml_sensor_get_code(struct v4l2_ml_sensor_data *mls,
+				     u32 req, bool *valid)
+{
+	const struct v4l2_ml_sensor_fmt_info *req_info, *supported_info;
 	const struct v4l2_ml_sensor_desc *desc = mls->desc;
+	u32 code;
 	int i;
 
 	for (i = 0; i < desc->mbus_pixelcodes_count; i++) {
-		if (desc->mbus_pixelcodes[i] == req)
+		if (desc->mbus_pixelcodes[i] == req) {
+			*valid = true;
 			return desc->mbus_pixelcodes[i];
+		}
 	}
 
+	if (!(desc->flags & V4L2_ML_SENSOR_FL_FLIP_MODIFY_LAYOUT))
+		goto invalid;
+
+	/*
+	 * For sensors where flip controls modify the bayer layout, try to find
+	 * a bayer mbus pixelcode with the same bpp.
+	 */
+	req_info = v4l2_ml_sensor_get_fmt_info(req);
+	if (!req_info || req_info->mono)
+		goto invalid;
+
+	for (i = 0; i < desc->mbus_pixelcodes_count; i++) {
+		code = desc->mbus_pixelcodes[i];
+		supported_info = v4l2_ml_sensor_get_fmt_info_no_fail(code);
+
+		if (supported_info->bpp == req_info->bpp) {
+			*valid = true;
+			return desc->mbus_pixelcodes[i];
+		}
+	}
+
+invalid:
+	*valid = false;
 	return desc->mbus_pixelcodes[0];
 }
 
-static u64 v4l2_ml_sensor_pixel_rate(struct v4l2_ml_sensor_data *mls)
+/*
+ * Return a supported v4l2_mbus_pixelcode, prefering "req" code. The returned
+ * code is *not* yet adjusted for layout changes due to flipping.
+ */
+static u32 v4l2_ml_sensor_get_code(struct v4l2_ml_sensor_data *mls, u32 req)
 {
+	bool dummy;
+
+	return __v4l2_ml_sensor_get_code(mls, req, &dummy);
+}
+
+/* Validate that "code" is a supported v4l2_mbus_pixelcode */
+static u32 v4l2_ml_sensor_valid_code(struct v4l2_ml_sensor_data *mls, u32 code)
+{
+	bool valid;
+
+	__v4l2_ml_sensor_get_code(mls, code, &valid);
+	return valid;
+}
+
+/* Must be called with a supported v4l2_mbus_pixelcode */
+static u64 v4l2_ml_sensor_pixel_rate(struct v4l2_ml_sensor_data *mls, u32 code)
+{
+	const struct v4l2_ml_sensor_fmt_info *info;
 	u64 pixel_rate = mls->desc->link_freq_menu_items[mls->link_freq_index] *
 			 2 * mls->lanes;
 
-	do_div(pixel_rate, mls->cur_mode->bpp);
+	info = v4l2_ml_sensor_get_fmt_info_no_fail(code);
+	do_div(pixel_rate, info->bpp);
 
 	return pixel_rate;
 }
@@ -82,9 +226,12 @@ static int v4l2_ml_sensor_set_fmt(struct v4l2_subdev *sd,
 	struct v4l2_mbus_framefmt *format;
 	s32 vblank_def, h_blank;
 	u64 pixel_rate;
+	u32 code;
 
 	format = v4l2_subdev_state_get_format(sd_state, fmt->pad);
-	format->code = v4l2_ml_sensor_get_code(mls, fmt->format.code);
+
+	code = v4l2_ml_sensor_get_code(mls, fmt->format.code);
+	format->code = v4l2_ml_sensor_adjust_code_for_flip(mls, code);
 
 	mode = v4l2_find_nearest_size_conditional(desc->supported_modes,
 						  desc->supported_modes_count,
@@ -102,7 +249,7 @@ static int v4l2_ml_sensor_set_fmt(struct v4l2_subdev *sd,
 	mls->cur_mode = mode;
 
 	/* Update pixel-rate in case the bpp of format->code has changed */
-	pixel_rate = v4l2_ml_sensor_pixel_rate(mls);
+	pixel_rate = v4l2_ml_sensor_pixel_rate(mls, code);
 	__v4l2_ctrl_modify_range(mls->pixel_rate, 0, pixel_rate, 1, pixel_rate);
 	__v4l2_ctrl_s_ctrl_int64(mls->pixel_rate, pixel_rate);
 
@@ -124,11 +271,13 @@ v4l2_ml_sensor_enum_mbus_code(struct v4l2_subdev *sd,
 			      struct v4l2_subdev_mbus_code_enum *code)
 {
 	struct v4l2_ml_sensor_data *mls = v4l2_ml_sensor_from_sd(sd);
+	u32 mbus_pixelcode;
 
 	if (code->index >= mls->desc->mbus_pixelcodes_count)
 		return -EINVAL;
 
-	code->code = mls->desc->mbus_pixelcodes[code->index];
+	mbus_pixelcode = mls->desc->mbus_pixelcodes[code->index];
+	code->code = v4l2_ml_sensor_adjust_code_for_flip(mls, mbus_pixelcode);
 
 	return 0;
 }
@@ -142,10 +291,8 @@ v4l2_ml_sensor_enum_frame_size(struct v4l2_subdev *sd,
 	const struct v4l2_ml_sensor_mode *supported_modes =
 		mls->desc->supported_modes;
 	int index = 0;
-	u32 code;
 
-	code = v4l2_ml_sensor_get_code(mls, fse->code);
-	if (fse->code != code)
+	if (!v4l2_ml_sensor_valid_code(mls, fse->code))
 		return -EINVAL;
 
 	for (int i = 0; i < mls->desc->supported_modes_count; i++) {
@@ -192,6 +339,12 @@ static int v4l2_ml_sensor_enable_streams(struct v4l2_subdev *sd,
 	if (ret)
 		goto err_pm_runtime_put;
 
+	if ((mls->desc->flags & V4L2_ML_SENSOR_FL_GRAB_FLIP) && mls->hflip)
+		__v4l2_ctrl_grab(mls->hflip, true);
+
+	if ((mls->desc->flags & V4L2_ML_SENSOR_FL_GRAB_FLIP) && mls->vflip)
+		__v4l2_ctrl_grab(mls->vflip, true);
+
 	return 0;
 
 err_pm_runtime_put:
@@ -207,6 +360,12 @@ static int v4l2_ml_sensor_disable_streams(struct v4l2_subdev *sd,
 
 	if (!(streams_mask & BIT_ULL(0)))
 		return 0;
+
+	if ((mls->desc->flags & V4L2_ML_SENSOR_FL_GRAB_FLIP) && mls->hflip)
+		__v4l2_ctrl_grab(mls->hflip, false);
+
+	if ((mls->desc->flags & V4L2_ML_SENSOR_FL_GRAB_FLIP) && mls->vflip)
+		__v4l2_ctrl_grab(mls->vflip, false);
 
 	mls->desc->disable_streams(mls, sd_state);
 	pm_runtime_put_autosuspend(sd->dev);
@@ -299,7 +458,7 @@ static int v4l2_ml_sensor_init_controls(struct v4l2_ml_sensor_data *mls)
 	if (mls->link_freq)
 		mls->link_freq->flags |= V4L2_CTRL_FLAG_READ_ONLY;
 
-	pixel_rate = v4l2_ml_sensor_pixel_rate(mls);
+	pixel_rate = v4l2_ml_sensor_pixel_rate(mls, desc->mbus_pixelcodes[0]);
 	mls->pixel_rate = v4l2_ctrl_new_std(ctrl_hdlr, NULL,
 					    V4L2_CID_PIXEL_RATE, 0, pixel_rate,
 					    1, pixel_rate);
@@ -343,6 +502,16 @@ static int v4l2_ml_sensor_init_controls(struct v4l2_ml_sensor_data *mls)
 					     0, 0,
 					     desc->test_pattern_menu_items);
 
+	if (desc->flags & V4L2_ML_SENSOR_FL_HFLIP)
+		mls->hflip = v4l2_ctrl_new_std(ctrl_hdlr,
+					       &v4l2_ml_sensor_ctrl_ops,
+					       V4L2_CID_HFLIP, 0, 1, 1, 0);
+
+	if (desc->flags & V4L2_ML_SENSOR_FL_VFLIP)
+		mls->vflip = v4l2_ctrl_new_std(ctrl_hdlr,
+					       &v4l2_ml_sensor_ctrl_ops,
+					       V4L2_CID_VFLIP, 0, 1, 1, 0);
+
 	ret = v4l2_fwnode_device_parse(dev, &props);
 	if (ret) {
 		v4l2_ctrl_handler_free(ctrl_hdlr);
@@ -365,14 +534,17 @@ static int v4l2_ml_sensor_init_state(struct v4l2_subdev *sd,
 	struct v4l2_ml_sensor_data *mls = v4l2_ml_sensor_from_sd(sd);
 	const struct v4l2_ml_sensor_mode *mode;
 	struct v4l2_mbus_framefmt *format;
+	u32 code;
 
 	/* mode != NULL has already been validated by check_desc() */
 	mode = v4l2_ml_sensor_first_supported_mode(mls);
+	code = mls->desc->mbus_pixelcodes[0];
+
 	format = v4l2_subdev_state_get_format(sd_state, 0);
 
 	format->width = mode->width;
 	format->height = mode->height;
-	format->code = mls->desc->mbus_pixelcodes[0];
+	format->code = v4l2_ml_sensor_adjust_code_for_flip(mls, code);
 	format->field = V4L2_FIELD_NONE;
 	format->colorspace = V4L2_COLORSPACE_SRGB;
 
@@ -469,6 +641,13 @@ static int v4l2_ml_sensor_check_desc(struct v4l2_ml_sensor_data *mls)
 	if (!v4l2_ml_sensor_first_supported_mode(mls))
 		return dev_err_probe(dev, -EINVAL,
 				     "missing mode for current CSI lanes/link-freq combo\n");
+
+	for (int i = 0; i < desc->mbus_pixelcodes_count; i++) {
+		if (!v4l2_ml_sensor_get_fmt_info(desc->mbus_pixelcodes[i]))
+			return dev_err_probe(dev, -EINVAL,
+					     "no format info for mbus pixelcode 0x%x\n",
+					     desc->mbus_pixelcodes[i]);
+	}
 
 	return 0;
 }
