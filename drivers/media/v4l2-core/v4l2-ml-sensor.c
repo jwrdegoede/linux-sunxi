@@ -215,6 +215,37 @@ static u64 v4l2_ml_sensor_pixel_rate(struct v4l2_ml_sensor_data *mls, u32 code)
 	return pixel_rate;
 }
 
+static void v4l2_ml_sensor_set_crop(struct v4l2_ml_sensor_data *mls,
+				    const struct v4l2_ml_sensor_mode *mode,
+				    struct v4l2_subdev_state *sd_state)
+{
+	struct v4l2_rect *crop = v4l2_subdev_state_get_crop(sd_state, 0);
+	const struct v4l2_ml_sensor_desc *desc = mls->desc;
+	unsigned int i, bin_fact = 1;
+
+	/* Prefer driver specified crop */
+	if (mode->crop.width) {
+		*crop = mode->crop;
+		return;
+	}
+
+	/* Generate centered crop, with the biggest fitting binning factor */
+	for_each_set_bit(i, &desc->binning_factors, sizeof(unsigned long)) {
+		if (mode->width * i <= desc->native_size.width &&
+		    mode->height * i <= desc->native_size.height)
+			bin_fact = i;
+	}
+
+	u32 width = bin_fact * mode->width;
+	u32 height = bin_fact * mode->height;
+
+	/* Round-down left/top to leave bayer pattern unchanged */
+	crop->left = ((desc->native_size.width - width) / 2) & ~1;
+	crop->top = ((desc->native_size.height - height) / 2) & ~1;
+	crop->width = width;
+	crop->width = height;
+}
+
 static int v4l2_ml_sensor_set_fmt(struct v4l2_subdev *sd,
 				  const struct v4l2_subdev_client_info *ci,
 				  struct v4l2_subdev_state *sd_state,
@@ -240,6 +271,8 @@ static int v4l2_ml_sensor_set_fmt(struct v4l2_subdev *sd,
 						  filter_mode_by_mipi_cfg, mls);
 	format->width = mode->width;
 	format->height = mode->height;
+
+	v4l2_ml_sensor_set_crop(mls, mode, sd_state);
 
 	fmt->format = *format;
 
@@ -373,6 +406,30 @@ static int v4l2_ml_sensor_disable_streams(struct v4l2_subdev *sd,
 	return 0;
 }
 
+static int
+v4l2_ml_sensor_get_selection(struct v4l2_subdev *sd,
+			     const struct v4l2_subdev_client_info *ci,
+			     struct v4l2_subdev_state *state,
+			     struct v4l2_subdev_selection *sel)
+{
+	struct v4l2_ml_sensor_data *mls = v4l2_ml_sensor_from_sd(sd);
+
+	switch (sel->target) {
+	case V4L2_SEL_TGT_CROP:
+		sel->r = *v4l2_subdev_state_get_crop(state, 0);
+		return 0;
+	case V4L2_SEL_TGT_NATIVE_SIZE:
+		sel->r = mls->desc->native_size;
+		return 0;
+	case V4L2_SEL_TGT_CROP_BOUNDS:
+	case V4L2_SEL_TGT_CROP_DEFAULT:
+		sel->r = mls->desc->crop_bounds;
+		return 0;
+	}
+
+	return -EINVAL;
+}
+
 static const struct v4l2_subdev_video_ops v4l2_ml_sensor_video_ops = {
 	.s_stream = v4l2_subdev_s_stream_helper,
 };
@@ -384,6 +441,8 @@ static const struct v4l2_subdev_pad_ops v4l2_ml_sensor_pad_ops = {
 	.enum_frame_size = v4l2_ml_sensor_enum_frame_size,
 	.enable_streams = v4l2_ml_sensor_enable_streams,
 	.disable_streams = v4l2_ml_sensor_disable_streams,
+	.get_selection = v4l2_ml_sensor_get_selection,
+	.set_selection = v4l2_ml_sensor_get_selection,
 };
 
 static const struct v4l2_subdev_ops v4l2_ml_sensor_subdev_ops = {
@@ -548,6 +607,8 @@ static int v4l2_ml_sensor_init_state(struct v4l2_subdev *sd,
 	format->field = V4L2_FIELD_NONE;
 	format->colorspace = V4L2_COLORSPACE_SRGB;
 
+	v4l2_ml_sensor_set_crop(mls, mode, sd_state);
+
 	return 0;
 }
 
@@ -647,6 +708,17 @@ static int v4l2_ml_sensor_check_desc(struct v4l2_ml_sensor_data *mls)
 			return dev_err_probe(dev, -EINVAL,
 					     "no format info for mbus pixelcode 0x%x\n",
 					     desc->mbus_pixelcodes[i]);
+	}
+
+	for (int i = 0; i < desc->supported_modes_count; i++) {
+		if (desc->supported_modes[i].width > desc->native_size.width ||
+		    desc->supported_modes[i].height > desc->native_size.height)
+			return dev_err_probe(dev, -EINVAL,
+					     "invalid mode %dx%d > %dx%d\n",
+					     desc->supported_modes[i].width,
+					     desc->supported_modes[i].height,
+					     desc->native_size.width,
+					     desc->native_size.height);
 	}
 
 	return 0;

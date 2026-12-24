@@ -33,6 +33,9 @@ struct v4l2_ml_sensor_mode {
 	/* Mode / resolution register-sequence */
 	struct v4l2_ml_sensor_reg_seq mode_regs;
 
+	/* Crop for this mode, leave empty for automatic centered wxh crop */
+	struct v4l2_rect crop;
+
 	/* Frame width in pixels */
 	u32 width;
 
@@ -80,6 +83,10 @@ struct v4l2_ml_sensor_mode {
 
 /* This entire structure should always be declared const */
 struct v4l2_ml_sensor_desc {
+	/* Sensor native size for get_sel() pad-op V4L2_SEL_TGT_NATIVE_SIZE */
+	struct v4l2_rect native_size;
+	/* Crop-bounds for get_sel() pad-op V4L2_SEL_TGT_CROP_BOUNDS */
+	struct v4l2_rect crop_bounds;
 	/* Supported modes */
 	const struct v4l2_ml_sensor_mode *supported_modes;
 	/* Supported mbus pixelcodes (from enum v4l2_mbus_pixelcode) */
@@ -100,6 +107,8 @@ struct v4l2_ml_sensor_desc {
 	unsigned long def_clk_rate;
 	/* From V4L2_ML_SENSOR_FL_* defines above */
 	unsigned long flags;
+	/* Bitmask with supported binning factors, for auto-centered crop */
+	unsigned long binning_factors;
 	/* Supported modes count */
 	int supported_modes_count;
 	/* Supported mbus pixelcodes count */
