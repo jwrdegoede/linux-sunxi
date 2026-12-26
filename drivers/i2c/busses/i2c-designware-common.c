@@ -471,12 +471,15 @@ static void i2c_dw_adjust_bus_speed(struct dw_i2c_dev *dev)
 
 	/*
 	 * Find bus speed from the "clock-frequency" device property, ACPI
-	 * or by using fast mode if neither is set.
+	 * or by using standard mode for ACPI devices and fast mode for others
+	 * if neither is set.
 	 */
 	if (acpi_speed && t->bus_freq_hz)
 		t->bus_freq_hz = min(t->bus_freq_hz, acpi_speed);
 	else if (acpi_speed || t->bus_freq_hz)
 		t->bus_freq_hz = max(t->bus_freq_hz, acpi_speed);
+	else if (ACPI_COMPANION(dev->dev))
+		t->bus_freq_hz = I2C_MAX_STANDARD_MODE_FREQ;
 	else
 		t->bus_freq_hz = I2C_MAX_FAST_MODE_FREQ;
 }
