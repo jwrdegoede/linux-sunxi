@@ -3754,8 +3754,10 @@ set_fmt:
 	if (ret == 0) {
 		ret = v4l2_subdev_call(input->sensor, pad, set_fmt, NULL,
 				       sd_state, &format);
-		dev_dbg(isp->dev, "Set sensor format ret: %d size %dx%d\n",
-			ret, format.format.width, format.format.height);
+		dev_dbg(isp->dev,
+			"Set sensor format ret: %d size %dx%d code 0x%x\n",
+			ret, format.format.width, format.format.height,
+			format.format.code);
 	}
 
 	if (sd_state)
@@ -3768,16 +3770,20 @@ set_fmt:
 		format.pad = SENSOR_ISP_PAD_SINK;
 		ret = v4l2_subdev_call(input->sensor_isp, pad, set_fmt, NULL,
 				       sd_state, &format);
-		dev_dbg(isp->dev, "Set sensor ISP sink format ret: %d size %dx%d\n",
-			ret, format.format.width, format.format.height);
+		dev_dbg(isp->dev,
+			"Set sensor ISP sink format ret: %d size %dx%d code 0x%x\n",
+			ret, format.format.width, format.format.height,
+			format.format.code);
 
 		if (ret == 0) {
 			format.pad = SENSOR_ISP_PAD_SOURCE;
 			ret = v4l2_subdev_call(input->sensor_isp, pad,
 					       set_fmt, NULL, sd_state,
 					       &format);
-			dev_dbg(isp->dev, "Set sensor ISP source format ret: %d size %dx%d\n",
-				ret, format.format.width, format.format.height);
+			dev_dbg(isp->dev,
+				"Set sensor ISP source format ret: %d size %dx%d code 0x%x\n",
+				ret, format.format.width, format.format.height,
+				format.format.code);
 		}
 
 		if (sd_state)
@@ -3789,6 +3795,12 @@ set_fmt:
 		format.pad = CSI2_PAD_SINK;
 		ret = v4l2_subdev_call(input->csi_port, pad, set_fmt, NULL,
 				       NULL, &format);
+
+		dev_dbg(isp->dev,
+			"Set CSI port sink format ret: %d size %dx%d code 0x%x\n",
+			ret, format.format.width, format.format.height,
+			format.format.code);
+
 		if (ret)
 			return ret;
 	}
@@ -4276,9 +4288,9 @@ static int atomisp_set_fmt_to_snr(struct video_device *vdev, const struct v4l2_p
 	ffmt.height += asd->sink_pad_padding_h + dvs_env_h;
 	ffmt.width += asd->sink_pad_padding_w + dvs_env_w;
 
-	dev_dbg(isp->dev, "s_mbus_fmt: ask %ux%u (padding %ux%u, dvs %ux%u)\n",
+	dev_dbg(isp->dev, "s_mbus_fmt: ask %ux%u (padding %ux%u, dvs %ux%u, code 0x%x)\n",
 		ffmt.width, ffmt.height, asd->sink_pad_padding_w, asd->sink_pad_padding_h,
-		dvs_env_w, dvs_env_h);
+		dvs_env_w, dvs_env_h, ffmt.code);
 
 	__atomisp_init_stream_info(ATOMISP_INPUT_STREAM_GENERAL, stream_info);
 
