@@ -8,7 +8,6 @@
 #include <linux/dmi.h>
 #include <linux/i2c.h>
 #include <linux/mei_cl_bus.h>
-#include <linux/pci.h>
 #include <linux/platform_device.h>
 #include <linux/pm_runtime.h>
 #include <linux/property.h>
@@ -50,14 +49,6 @@
  *
  * Please keep the list sorted by ACPI HID.
  */
-/* IPU6 variants whose CSI-2 receiver needs the ov5693 clock lane gated */
-static const u16 ipu6_ov5693_ncont_clk[] = {
-	PCI_DEVICE_ID_INTEL_IPU6,		/* Tiger Lake */
-	PCI_DEVICE_ID_INTEL_IPU6EP_ADLP,	/* Alder Lake-P */
-	PCI_DEVICE_ID_INTEL_IPU6EP_ADLN,	/* Alder Lake-N */
-	0
-};
-
 static const struct ipu_sensor_config ipu_supported_sensors[] = {
 	/* GalaxyCore GC5035 */
 	IPU_SENSOR_CONFIG("GCTI5035", 2, 175200000, 422400000),
@@ -74,9 +65,6 @@ static const struct ipu_sensor_config ipu_supported_sensors[] = {
 	/* GalaxyCore GC0310 */
 	IPU_SENSOR_CONFIG("INT0310", 1, 55692000),
 	/* Omnivision OV5693 */
-	IPU_SENSOR_CONFIG_MATCH_FL("INT33BE", ipu6_ov5693_ncont_clk,
-				   IPU_BR_FL_CSI2_CLK_NONCONTINUOUS,
-				   1, 419200000),
 	IPU_SENSOR_CONFIG("INT33BE", 1, 419200000),
 	/* Onsemi MT9M114 */
 	IPU_SENSOR_CONFIG("INT33F0", 1, 384000000),
@@ -118,9 +106,6 @@ static const struct ipu_sensor_config ipu_supported_sensors[] = {
 	/* Omnivision OV5675 */
 	IPU_SENSOR_CONFIG("OVTI5675", 1, 450000000),
 	/* Omnivision OV5693 */
-	IPU_SENSOR_CONFIG_MATCH_FL("OVTI5693", ipu6_ov5693_ncont_clk,
-				   IPU_BR_FL_CSI2_CLK_NONCONTINUOUS,
-				   1, 419200000),
 	IPU_SENSOR_CONFIG("OVTI5693", 1, 419200000),
 	/* Omnivision OV8856 */
 	IPU_SENSOR_CONFIG("OVTI8856", 3, 180000000, 360000000, 720000000),
@@ -680,9 +665,8 @@ static void ipu_bridge_create_fwnode_properties(
 						     cfg->link_freqs,
 						     cfg->nr_link_freqs);
 
-	if (cfg->flags & IPU_BR_FL_CSI2_CLK_NONCONTINUOUS)
-		sensor->ep_properties[IPU_BRIDGE_NEXT_PROPERTY(i, EP_CLOCK_NONCONTINUOUS)] =
-			PROPERTY_ENTRY_BOOL(names->clock_noncontinuous);
+	sensor->ep_properties[IPU_BRIDGE_NEXT_PROPERTY(i, EP_CLOCK_NONCONTINUOUS)] =
+		PROPERTY_ENTRY_BOOL(names->clock_noncontinuous);
 
 	sensor->ipu_properties[0] = PROPERTY_ENTRY_U32_ARRAY_LEN(
 					sensor->prop_names.data_lanes,
@@ -1012,28 +996,8 @@ err_put_adev:
 	return ret;
 }
 
-/*
- * Whether a sensor config applies to the IPU this bridge sits on. A config
- * listing PCI product IDs only applies to those IPUs.
- */
-static bool ipu_bridge_config_matches(const struct ipu_sensor_config *cfg,
-				      struct ipu_bridge *bridge)
-{
-	const u16 *id;
-
-	if (!cfg->pci_ids)
-		return true;
-
-	for (id = cfg->pci_ids; *id; id++)
-		if (*id == bridge->pci_id)
-			return true;
-
-	return false;
-}
-
 static int ipu_bridge_connect_sensors(struct ipu_bridge *bridge)
 {
-	const char *done_hid = NULL;
 	unsigned int i;
 	int ret;
 
@@ -1041,22 +1005,9 @@ static int ipu_bridge_connect_sensors(struct ipu_bridge *bridge)
 		const struct ipu_sensor_config *cfg =
 			&ipu_supported_sensors[i];
 
-		/*
-		 * Entries for one HID are adjacent, IPU-specific ones first,
-		 * so the generic entry is skipped once a specific one has
-		 * matched and the sensor is not connected twice.
-		 */
-		if (done_hid && !strcmp(cfg->hid, done_hid))
-			continue;
-
-		if (!ipu_bridge_config_matches(cfg, bridge))
-			continue;
-
 		ret = ipu_bridge_connect_sensor(cfg, bridge);
 		if (ret)
 			goto err_unregister_sensors;
-
-		done_hid = cfg->hid;
 	}
 
 	return 0;
@@ -1152,7 +1103,6 @@ int ipu_bridge_init(struct device *dev,
 		sizeof(bridge->ipu_node_name));
 	bridge->ipu_hid_node.name = bridge->ipu_node_name;
 	bridge->dev = dev;
-	bridge->pci_id = dev_is_pci(dev) ? to_pci_dev(dev)->device : 0;
 	bridge->parse_sensor_fwnode = parse_sensor_fwnode;
 
 	ret = software_node_register(&bridge->ipu_hid_node);
