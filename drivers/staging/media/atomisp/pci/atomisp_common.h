@@ -28,6 +28,9 @@ extern int pad_h;
 /* Minimum padding requirements for ISP2400 (BYT) */
 #define ISP2400_MIN_PAD_W		12
 #define ISP2400_MIN_PAD_H		12
+/* Default padding */
+#define ISP2400_DEFAULT_PAD_W		16
+#define ISP2400_DEFAULT_PAD_H		16
 
 #define CSS_DTRACE_VERBOSITY_LEVEL	5	/* Controls trace verbosity */
 #define CSS_DTRACE_VERBOSITY_TIMEOUT	9	/* Verbosity on ISP timeout */
