@@ -91,3 +91,6 @@ config V4L2_ML_SENSOR
 config V4L2_ISP
 	tristate
 	depends on VIDEOBUF2_CORE
+
+config V4L2_SENSOR
+	tristate
