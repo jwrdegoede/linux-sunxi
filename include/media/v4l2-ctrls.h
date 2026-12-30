@@ -584,6 +584,35 @@ int v4l2_ctrl_handler_init_class(struct v4l2_ctrl_handler *hdl,
  */
 int v4l2_ctrl_handler_free(struct v4l2_ctrl_handler *hdl);
 
+static inline void __v4l2_ctrl_handler_free(void *hdl)
+{
+	v4l2_ctrl_handler_free(hdl);
+}
+
+/**
+ * devm_v4l2_ctrl_handler_init - devm managed version of v4l2_ctrl_handler_init
+ *
+ * @dev:	Device for devm management of the control handler.
+ * @hdl:	The control handler.
+ * @nr_of_controls_hint: A hint of how many controls this handler is
+ *		expected to refer to.
+ *
+ * Return: returns an error if the buckets could not be allocated. This
+ * error will also be stored in @hdl->error.
+ */
+static inline int devm_v4l2_ctrl_handler_init(struct device *dev,
+					      struct v4l2_ctrl_handler *hdl,
+					      unsigned int nr_of_controls_hint)
+{
+	int ret;
+
+	ret = v4l2_ctrl_handler_init(hdl, nr_of_controls_hint);
+	if (ret)
+		return ret;
+
+	return devm_add_action_or_reset(dev, __v4l2_ctrl_handler_free, hdl);
+}
+
 /**
  * v4l2_ctrl_lock() - Helper function to lock the handler
  * associated with the control.
