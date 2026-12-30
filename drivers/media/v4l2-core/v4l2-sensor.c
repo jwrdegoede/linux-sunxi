@@ -5,9 +5,15 @@
  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
+#include <linux/acpi.h>
+#include <linux/dev_printk.h>
 #include <linux/device.h>
 #include <linux/module.h>
+#include <linux/pm_runtime.h>
+#include <media/media-entity.h>
+#include <media/v4l2-async.h>
 #include <media/v4l2-sensor.h>
+#include <media/v4l2-subdev.h>
 
 struct v4l2_sensor_data *
 devm_v4l2_sensor_alloc(struct device *dev, size_t driver_data_size)
@@ -17,6 +23,117 @@ devm_v4l2_sensor_alloc(struct device *dev, size_t driver_data_size)
 			    GFP_KERNEL);
 }
 EXPORT_SYMBOL_GPL(devm_v4l2_sensor_alloc);
+
+static void v4l2_sensor_unregister(void *sens_data)
+{
+	struct v4l2_sensor_data *sens = sens_data;
+
+	/*
+	 * \todo There might still be references elsewhere in the kernel to
+	 * sens->sd and its pads. v4l2_subdev-s should be refcounted (out of
+	 * scope for the v4l2-sensor framework). Once subdevs are refcounted
+	 * the following should be done:
+	 * 1. Add a "bool registered" flag to struct v4l2_sensor_data
+	 * 2. devm_v4l2_sensor_alloc() should switch to regular kzalloc() +
+	 *    devm_add_action_or_reset() and the action should only kfree()
+	 *    the v4l2_sensor_data struct if not registered.
+	 * 3. devm_v4l2_sensor_register() should set the registered flag
+	 *    after a successful v4l2_async_register_subdev_sensor()
+	 * 4. A v4l2_subdev release callback should be implemented which
+	 *    takes care of the cleanup() calls below + final kfree()
+	 * 5. This function should mark the subdev as disconnected / set
+	 *    v4l2_subdev.[internal_]ops to NULL
+	 * 6. This function should call v4l2_subdev_put() as its final step.
+	 */
+	v4l2_async_unregister_subdev(&sens->sd);
+	v4l2_subdev_cleanup(&sens->sd);
+	media_entity_cleanup(&sens->sd.entity);
+	pm_runtime_disable(sens->sd.dev);
+	if (!pm_runtime_status_suspended(sens->sd.dev)) {
+		sens->ops->power_down(sens->sd.dev);
+		pm_runtime_set_suspended(sens->sd.dev);
+	}
+}
+
+int devm_v4l2_sensor_register(struct v4l2_sensor_data *sens)
+{
+	struct device *dev = sens->sd.dev;
+	bool full_power;
+	int ret;
+
+	if (!sens->ops || !sens->ops->power_up || !sens->ops->power_down)
+		return dev_err_probe(dev, -EINVAL,
+				     "mandatory ops are missing\n");
+
+	/* acpi_dev_state_d0() always returns true for non ACPI devices */
+	full_power = acpi_dev_state_d0(dev);
+	if (full_power) {
+		/* Always power the sensor here in case CONFIG_PM is disabled */
+		ret = sens->ops->power_up(dev);
+		if (ret)
+			return dev_err_probe(dev, ret, "powering up sensor\n");
+
+		if (sens->ops->detect) {
+			ret = sens->ops->detect(sens);
+			if (ret)
+				goto error_power_off;
+
+			sens->detected = true;
+		}
+
+		pm_runtime_set_active(dev);
+	}
+
+	pm_runtime_get_noresume(dev);
+	pm_runtime_enable(dev);
+
+	sens->sd.flags |= V4L2_SUBDEV_FL_HAS_DEVNODE;
+	sens->sd.entity.function = MEDIA_ENT_F_CAM_SENSOR;
+	sens->pad.flags = MEDIA_PAD_FL_SOURCE;
+
+	ret = media_entity_pads_init(&sens->sd.entity, 1, &sens->pad);
+	if (ret) {
+		dev_err_probe(dev, ret, "initializing entity pads\n");
+		goto error_pm_runtime_disable;
+	}
+
+	ret = v4l2_subdev_init_finalize(&sens->sd);
+	if (ret)
+		goto error_media_entity_cleanup;
+
+	ret = v4l2_async_register_subdev_sensor(&sens->sd);
+	if (ret) {
+		dev_err_probe(dev, ret, "registering V4L2 subdev\n");
+		goto error_v4l2_subdev_cleanup;
+	}
+
+	if (!(sens->flags & V4L2_SENSOR_FL_NO_AUTOSUSPEND)) {
+		pm_runtime_set_autosuspend_delay(dev, 1000);
+		pm_runtime_use_autosuspend(dev);
+	}
+	pm_runtime_put_autosuspend(dev);
+
+	return devm_add_action_or_reset(dev, v4l2_sensor_unregister, sens);
+
+error_v4l2_subdev_cleanup:
+	v4l2_subdev_cleanup(&sens->sd);
+
+error_media_entity_cleanup:
+	media_entity_cleanup(&sens->sd.entity);
+
+error_pm_runtime_disable:
+	pm_runtime_disable(dev);
+	pm_runtime_put_noidle(dev);
+
+error_power_off:
+	if (full_power) {
+		sens->ops->power_down(dev);
+		pm_runtime_set_suspended(dev);
+	}
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(devm_v4l2_sensor_register);
 
 MODULE_LICENSE("GPL");
 MODULE_AUTHOR("Hans de Goede <hansg@kernel.org>");

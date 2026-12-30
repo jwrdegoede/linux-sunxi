@@ -9,14 +9,45 @@
 #define V4L2_SENSOR_H_
 
 #include <linux/types.h>
+#include <media/media-entity.h>
 #include <media/v4l2-subdev.h>
 
 struct device;
+struct v4l2_sensor_data;
+
+/**
+ * struct v4l2_sensor_ops - ops for v4l2 sensor helpers
+ *
+ * @detect:		Detect op, optional, called with device powered up
+ * @power_up:		Op to turn the sensor on
+ * @power_down:		Op to turn the sensor off
+ */
+struct v4l2_sensor_ops {
+	int (*detect)(struct v4l2_sensor_data *sens);
+	int (*power_up)(struct device *dev);
+	int (*power_down)(struct device *dev);
+};
+
+/**
+ * enum v4l2_sensor_flags - flags for v4l2 sensor helpers
+ *
+ * @V4L2_SENSOR_FL_NO_AUTOSUSPEND:	Disable autosuspend init in
+ *					devm_v4l2_sensor_register()
+ *
+ * This enum is used for the flags member of struct v4l2_sensor_data.
+ */
+enum v4l2_sensor_flags {
+	V4L2_SENSOR_FL_NO_AUTOSUSPEND		= BIT(0),
+};
 
 /**
  * struct v4l2_sensor_data - data for v4l2 sensor helpers
  *
  * @sd:			The subdev for the sensor
+ * @pad:		The pad for the sensor
+ * @ops:		v4l2_sensor_ops struct for the sensor
+ * @flags:		Flags from v4l2_sensor_flags enum
+ * @detected:		True after a successful detect op call
  *
  * This struct contains data used by the various v4l2 sensor helpers.
  * This struct includes the subdev for the sensor, this is done so that
@@ -25,6 +56,10 @@ struct device;
  */
 struct v4l2_sensor_data {
 	struct v4l2_subdev sd;
+	struct media_pad pad;
+	const struct v4l2_sensor_ops *ops;
+	unsigned long flags;
+	bool detected;
 };
 
 static inline struct v4l2_sensor_data *
@@ -60,5 +95,26 @@ v4l2_sensor_driver_data_from_sd(struct v4l2_subdev *subdev)
  */
 struct v4l2_sensor_data *
 devm_v4l2_sensor_alloc(struct device *dev, size_t driver_data_size);
+
+/**
+ * devm_v4l2_sensor_register - Init subdev / mc structs and register sensor
+ *
+ * @sens:		v4l2_sensor_data struct for the sensor
+ *
+ * This function sets up runtime suspend, initializes the subdev and mc structs
+ * and registers the sensor with the v4l2-async framework. Also power up the
+ * sensor and call detect(), or postpone this to the first enable_streams().
+ *
+ * The devm managed framework is used to automatically undo all this and powers
+ * down the sensor at driver unbind time.
+ *
+ * Sensor drivers using devm_v4l2_sensor_register() must not manually free any
+ * resources from their remove() driver op since these resources would then be
+ * freed before the subdev is unregistered. Special care needs to be taken of
+ * the ctrl_handler (e.g. use devm_v4l2_ctrl_handler_init()).
+ *
+ * @return: 0 on success or a negative errno on failure.
+ */
+int devm_v4l2_sensor_register(struct v4l2_sensor_data *sens);
 
 #endif /* V4L2_SENSOR_H_ */
