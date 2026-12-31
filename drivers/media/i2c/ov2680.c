@@ -512,16 +512,19 @@ static int ov2680_stream_disable(struct ov2680_dev *sensor)
 	return cci_write(sensor->regmap, OV2680_REG_STREAM_CTRL, 0, NULL);
 }
 
-static int ov2680_power_off(struct ov2680_dev *sensor)
+static int ov2680_power_off(struct device *dev)
 {
+	struct ov2680_dev *sensor = to_ov2680_dev(dev_get_drvdata(dev));
+
 	clk_disable_unprepare(sensor->xvclk);
 	ov2680_power_down(sensor);
 	regulator_bulk_disable(OV2680_NUM_SUPPLIES, sensor->supplies);
 	return 0;
 }
 
-static int ov2680_power_on(struct ov2680_dev *sensor)
+static int ov2680_power_on(struct device *dev)
 {
+	struct ov2680_dev *sensor = to_ov2680_dev(dev_get_drvdata(dev));
 	int ret;
 
 	ret = regulator_bulk_enable(OV2680_NUM_SUPPLIES, sensor->supplies);
@@ -1204,7 +1207,7 @@ static int ov2680_probe(struct i2c_client *client)
 	 * Power up and verify the chip now, so that if runtime pm is
 	 * disabled the chip is left on and streaming will work.
 	 */
-	ret = ov2680_power_on(sensor);
+	ret = ov2680_power_on(dev);
 	if (ret < 0)
 		goto lock_destroy;
 
@@ -1230,7 +1233,7 @@ err_pm_runtime:
 	pm_runtime_disable(&client->dev);
 	pm_runtime_put_noidle(&client->dev);
 err_powerdown:
-	ov2680_power_off(sensor);
+	ov2680_power_off(dev);
 lock_destroy:
 	dev_err(dev, "ov2680 init fail: %d\n", ret);
 	mutex_destroy(&sensor->lock);
@@ -1254,48 +1257,12 @@ static void ov2680_remove(struct i2c_client *client)
 	 */
 	pm_runtime_disable(&client->dev);
 	if (!pm_runtime_status_suspended(&client->dev))
-		ov2680_power_off(sensor);
+		ov2680_power_off(&client->dev);
 	pm_runtime_set_suspended(&client->dev);
 }
 
-static int ov2680_suspend(struct device *dev)
-{
-	struct v4l2_subdev *sd = dev_get_drvdata(dev);
-	struct ov2680_dev *sensor = to_ov2680_dev(sd);
-
-	if (sensor->is_streaming)
-		ov2680_stream_disable(sensor);
-
-	return ov2680_power_off(sensor);
-}
-
-static int ov2680_resume(struct device *dev)
-{
-	struct v4l2_subdev *sd = dev_get_drvdata(dev);
-	struct ov2680_dev *sensor = to_ov2680_dev(sd);
-	int ret;
-
-	ret = ov2680_power_on(sensor);
-	if (ret < 0)
-		goto stream_disable;
-
-	if (sensor->is_streaming) {
-		ret = ov2680_stream_enable(sensor);
-		if (ret < 0)
-			goto stream_disable;
-	}
-
-	return 0;
-
-stream_disable:
-	ov2680_stream_disable(sensor);
-	sensor->is_streaming = false;
-
-	return ret;
-}
-
-static DEFINE_RUNTIME_DEV_PM_OPS(ov2680_pm_ops, ov2680_suspend, ov2680_resume,
-				 NULL);
+static DEFINE_RUNTIME_DEV_PM_OPS(ov2680_pm_ops, ov2680_power_off,
+				 ov2680_power_on, NULL);
 
 static const struct of_device_id ov2680_dt_ids[] = {
 	{ .compatible = "ovti,ov2680" },
