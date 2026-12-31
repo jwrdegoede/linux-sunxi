@@ -161,8 +161,6 @@ struct ov2680_dev {
 	struct gpio_desc		*pwdn_gpio;
 	struct mutex			lock; /* protect members */
 
-	bool				is_streaming;
-
 	struct ov2680_ctrls		ctrls;
 	struct ov2680_mode		mode;
 };
@@ -416,7 +414,7 @@ static int ov2680_set_vflip(struct ov2680_dev *sensor, s32 val)
 {
 	int ret;
 
-	if (sensor->is_streaming)
+	if (v4l2_subdev_is_streaming(&sensor->sd))
 		return -EBUSY;
 
 	ret = cci_update_bits(sensor->regmap, OV2680_REG_FORMAT1,
@@ -432,7 +430,7 @@ static int ov2680_set_hflip(struct ov2680_dev *sensor, s32 val)
 {
 	int ret;
 
-	if (sensor->is_streaming)
+	if (v4l2_subdev_is_streaming(&sensor->sd))
 		return -EBUSY;
 
 	ret = cci_update_bits(sensor->regmap, OV2680_REG_FORMAT2,
@@ -584,9 +582,6 @@ static int ov2680_s_stream(struct v4l2_subdev *sd, int enable)
 
 	mutex_lock(&sensor->lock);
 
-	if (sensor->is_streaming == !!enable)
-		goto unlock;
-
 	if (enable) {
 		ret = pm_runtime_resume_and_get(sensor->sd.dev);
 		if (ret < 0)
@@ -601,8 +596,6 @@ static int ov2680_s_stream(struct v4l2_subdev *sd, int enable)
 		ret = ov2680_stream_disable(sensor);
 		pm_runtime_put(sensor->sd.dev);
 	}
-
-	sensor->is_streaming = !!enable;
 
 unlock:
 	mutex_unlock(&sensor->lock);
@@ -669,12 +662,10 @@ static int ov2680_set_fmt(struct v4l2_subdev *sd,
 		return 0;
 	}
 
-	mutex_lock(&sensor->lock);
+	if (v4l2_subdev_is_streaming(sd))
+		return -EBUSY;
 
-	if (sensor->is_streaming) {
-		ret = -EBUSY;
-		goto unlock;
-	}
+	mutex_lock(&sensor->lock);
 
 	sensor->mode.fmt = format->format;
 	ov2680_calc_mode(sensor);
