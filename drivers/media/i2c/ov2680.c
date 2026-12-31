@@ -472,9 +472,10 @@ static int ov2680_exposure_update_range(struct ov2680_dev *ov2680)
 					1, exp_max);
 }
 
-static int ov2680_stream_enable(struct ov2680_dev *ov2680)
+static int ov2680_enable_streams(struct v4l2_sensor_data *sens,
+				 struct v4l2_subdev_state *state)
 {
-	struct v4l2_sensor_data *sens = ov2680->sens;
+	struct ov2680_dev *ov2680 = v4l2_sensor_driver_data(sens);
 	int ret;
 
 	ret = cci_write(sens->regmap, OV2680_REG_PLL_MULTIPLIER,
@@ -499,9 +500,10 @@ static int ov2680_stream_enable(struct ov2680_dev *ov2680)
 	return cci_write(sens->regmap, OV2680_REG_STREAM_CTRL, 1, NULL);
 }
 
-static int ov2680_stream_disable(struct ov2680_dev *ov2680)
+static void ov2680_disable_streams(struct v4l2_sensor_data *sens,
+				   struct v4l2_subdev_state *state)
 {
-	return cci_write(ov2680->sens->regmap, OV2680_REG_STREAM_CTRL, 0, NULL);
+	cci_write(sens->regmap, OV2680_REG_STREAM_CTRL, 0, NULL);
 }
 
 static int ov2680_power_off(struct device *dev)
@@ -567,34 +569,6 @@ static int ov2680_get_frame_interval(struct v4l2_subdev *sd,
 	mutex_unlock(&ov2680->lock);
 
 	return 0;
-}
-
-static int ov2680_s_stream(struct v4l2_subdev *sd, int enable)
-{
-	struct ov2680_dev *ov2680 = to_ov2680_dev(sd);
-	int ret = 0;
-
-	mutex_lock(&ov2680->lock);
-
-	if (enable) {
-		ret = pm_runtime_resume_and_get(ov2680->dev);
-		if (ret < 0)
-			goto unlock;
-
-		ret = ov2680_stream_enable(ov2680);
-		if (ret < 0) {
-			pm_runtime_put(ov2680->dev);
-			goto unlock;
-		}
-	} else {
-		ret = ov2680_stream_disable(ov2680);
-		pm_runtime_put(ov2680->dev);
-	}
-
-unlock:
-	mutex_unlock(&ov2680->lock);
-
-	return ret;
 }
 
 static int ov2680_enum_mbus_code(struct v4l2_subdev *sd,
@@ -903,7 +877,7 @@ static const struct v4l2_ctrl_ops ov2680_ctrl_ops = {
 };
 
 static const struct v4l2_subdev_video_ops ov2680_video_ops = {
-	.s_stream		= ov2680_s_stream,
+	.s_stream		= v4l2_subdev_s_stream_helper,
 };
 
 static const struct v4l2_subdev_pad_ops ov2680_pad_ops = {
@@ -916,6 +890,8 @@ static const struct v4l2_subdev_pad_ops ov2680_pad_ops = {
 	.set_selection		= ov2680_set_selection,
 	.get_frame_interval	= ov2680_get_frame_interval,
 	.set_frame_interval	= ov2680_get_frame_interval,
+	.enable_streams		= v4l2_sensor_enable_streams,
+	.disable_streams	= v4l2_sensor_disable_streams,
 };
 
 static const struct v4l2_subdev_ops ov2680_subdev_ops = {
@@ -1049,6 +1025,8 @@ static const struct v4l2_sensor_ops ov2680_sensor_ops = {
 	.detect = ov2680_check_id,
 	.power_up = ov2680_power_on,
 	.power_down = ov2680_power_off,
+	.enable_streams = ov2680_enable_streams,
+	.disable_streams = ov2680_disable_streams,
 };
 
 static int ov2680_parse_dt(struct ov2680_dev *ov2680)
@@ -1208,6 +1186,7 @@ static struct i2c_driver ov2680_i2c_driver = {
 		.acpi_match_table = ov2680_acpi_ids,
 	},
 	.probe		= ov2680_probe,
+	.flags		= I2C_DRV_ACPI_WAIVE_D0_PROBE,
 };
 module_i2c_driver(ov2680_i2c_driver);
 
