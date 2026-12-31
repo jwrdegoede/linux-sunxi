@@ -26,6 +26,7 @@
 #include <media/v4l2-common.h>
 #include <media/v4l2-ctrls.h>
 #include <media/v4l2-fwnode.h>
+#include <media/v4l2-sensor.h>
 #include <media/v4l2-subdev.h>
 
 #define OV2680_CHIP_ID				0x2680
@@ -149,9 +150,8 @@ struct ov2680_mode {
 struct ov2680_dev {
 	struct device			*dev;
 	struct regmap			*regmap;
-	struct v4l2_subdev		sd;
+	struct v4l2_sensor_data		*sens;
 
-	struct media_pad		pad;
 	struct clk			*xvclk;
 	u32				xvclk_freq;
 	u8				pll_mult;
@@ -258,13 +258,13 @@ static const struct reg_sequence ov2680_global_setting[] = {
 
 static struct ov2680_dev *to_ov2680_dev(struct v4l2_subdev *sd)
 {
-	return container_of(sd, struct ov2680_dev, sd);
+	return v4l2_sensor_driver_data_from_sd(sd);
 }
 
 static inline struct v4l2_subdev *ctrl_to_sd(struct v4l2_ctrl *ctrl)
 {
 	return &container_of(ctrl->handler, struct ov2680_dev,
-			     ctrls.handler)->sd;
+			     ctrls.handler)->sens->sd;
 }
 
 static void ov2680_power_up(struct ov2680_dev *ov2680)
@@ -415,7 +415,7 @@ static int ov2680_set_vflip(struct ov2680_dev *ov2680, s32 val)
 {
 	int ret;
 
-	if (v4l2_subdev_is_streaming(&ov2680->sd))
+	if (v4l2_subdev_is_streaming(&ov2680->sens->sd))
 		return -EBUSY;
 
 	ret = cci_update_bits(ov2680->regmap, OV2680_REG_FORMAT1,
@@ -431,7 +431,7 @@ static int ov2680_set_hflip(struct ov2680_dev *ov2680, s32 val)
 {
 	int ret;
 
-	if (v4l2_subdev_is_streaming(&ov2680->sd))
+	if (v4l2_subdev_is_streaming(&ov2680->sens->sd))
 		return -EBUSY;
 
 	ret = cci_update_bits(ov2680->regmap, OV2680_REG_FORMAT2,
@@ -584,18 +584,18 @@ static int ov2680_s_stream(struct v4l2_subdev *sd, int enable)
 	mutex_lock(&ov2680->lock);
 
 	if (enable) {
-		ret = pm_runtime_resume_and_get(ov2680->sd.dev);
+		ret = pm_runtime_resume_and_get(ov2680->dev);
 		if (ret < 0)
 			goto unlock;
 
 		ret = ov2680_stream_enable(ov2680);
 		if (ret < 0) {
-			pm_runtime_put(ov2680->sd.dev);
+			pm_runtime_put(ov2680->dev);
 			goto unlock;
 		}
 	} else {
 		ret = ov2680_stream_disable(ov2680);
-		pm_runtime_put(ov2680->sd.dev);
+		pm_runtime_put(ov2680->dev);
 	}
 
 unlock:
@@ -871,7 +871,7 @@ static int ov2680_s_ctrl(struct v4l2_ctrl *ctrl)
 	}
 
 	/* Only apply changes to the controls if the device is powered up */
-	if (!pm_runtime_get_if_in_use(ov2680->sd.dev)) {
+	if (!pm_runtime_get_if_in_use(ov2680->dev)) {
 		ov2680_set_bayer_order(ov2680, &ov2680->mode.fmt);
 		return 0;
 	}
@@ -901,7 +901,7 @@ static int ov2680_s_ctrl(struct v4l2_ctrl *ctrl)
 		break;
 	}
 
-	pm_runtime_put(ov2680->sd.dev);
+	pm_runtime_put(ov2680->dev);
 	return ret;
 }
 
@@ -954,19 +954,12 @@ static int ov2680_v4l2_register(struct ov2680_dev *ov2680)
 	const struct v4l2_ctrl_ops *ops = &ov2680_ctrl_ops;
 	struct ov2680_ctrls *ctrls = &ov2680->ctrls;
 	struct v4l2_ctrl_handler *hdl = &ctrls->handler;
+	struct v4l2_sensor_data *sens = ov2680->sens;
 	struct v4l2_fwnode_device_properties props;
 	int def, max, ret = 0;
 
-	v4l2_i2c_subdev_init(&ov2680->sd, client, &ov2680_subdev_ops);
-	ov2680->sd.internal_ops = &ov2680_internal_ops;
-
-	ov2680->sd.flags = V4L2_SUBDEV_FL_HAS_DEVNODE;
-	ov2680->pad.flags = MEDIA_PAD_FL_SOURCE;
-	ov2680->sd.entity.function = MEDIA_ENT_F_CAM_SENSOR;
-
-	ret = media_entity_pads_init(&ov2680->sd.entity, 1, &ov2680->pad);
-	if (ret < 0)
-		return ret;
+	v4l2_i2c_subdev_init(&sens->sd, client, &ov2680_subdev_ops);
+	sens->sd.internal_ops = &ov2680_internal_ops;
 
 	ret = devm_v4l2_ctrl_handler_init(ov2680->dev, hdl, 11);
 	if (ret)
@@ -1006,32 +999,21 @@ static int ov2680_v4l2_register(struct ov2680_dev *ov2680)
 
 	ret = v4l2_fwnode_device_parse(ov2680->dev, &props);
 	if (ret)
-		goto cleanup_entity;
+		return ret;
 
 	v4l2_ctrl_new_fwnode_properties(hdl, ops, &props);
 
-	if (hdl->error) {
-		ret = hdl->error;
-		goto cleanup_entity;
-	}
+	if (hdl->error)
+		return hdl->error;
 
 	ctrls->vflip->flags |= V4L2_CTRL_FLAG_MODIFY_LAYOUT;
 	ctrls->hflip->flags |= V4L2_CTRL_FLAG_MODIFY_LAYOUT;
 	ctrls->link_freq->flags |= V4L2_CTRL_FLAG_READ_ONLY;
 	ctrls->hblank->flags |= V4L2_CTRL_FLAG_READ_ONLY;
 
-	ov2680->sd.ctrl_handler = hdl;
+	sens->sd.ctrl_handler = hdl;
 
-	ret = v4l2_async_register_subdev(&ov2680->sd);
-	if (ret < 0)
-		goto cleanup_entity;
-
-	return 0;
-
-cleanup_entity:
-	media_entity_cleanup(&ov2680->sd.entity);
-
-	return ret;
+	return devm_v4l2_sensor_register(sens);
 }
 
 static int ov2680_get_regulators(struct ov2680_dev *ov2680)
@@ -1045,8 +1027,9 @@ static int ov2680_get_regulators(struct ov2680_dev *ov2680)
 				       OV2680_NUM_SUPPLIES, ov2680->supplies);
 }
 
-static int ov2680_check_id(struct ov2680_dev *ov2680)
+static int ov2680_check_id(struct v4l2_sensor_data *sens)
 {
+	struct ov2680_dev *ov2680 = v4l2_sensor_driver_data(sens);
 	u64 chip_id, rev;
 	int ret = 0;
 
@@ -1068,6 +1051,12 @@ static int ov2680_check_id(struct ov2680_dev *ov2680)
 
 	return 0;
 }
+
+static const struct v4l2_sensor_ops ov2680_sensor_ops = {
+	.detect = ov2680_check_id,
+	.power_up = ov2680_power_on,
+	.power_down = ov2680_power_off,
+};
 
 static int ov2680_parse_dt(struct ov2680_dev *ov2680)
 {
@@ -1167,14 +1156,20 @@ out_free_bus_cfg:
 static int ov2680_probe(struct i2c_client *client)
 {
 	struct device *dev = &client->dev;
+	struct v4l2_sensor_data *sens;
 	struct ov2680_dev *ov2680;
 	int ret;
 
-	ov2680 = devm_kzalloc_obj(dev, *ov2680);
-	if (!ov2680)
+	sens = devm_v4l2_sensor_alloc(dev, sizeof(*ov2680));
+	if (!sens)
 		return -ENOMEM;
 
+	sens->ops = &ov2680_sensor_ops;
+
+	ov2680 = v4l2_sensor_driver_data(sens);
+
 	ov2680->dev = &client->dev;
+	ov2680->sens = sens;
 
 	ov2680->regmap = devm_cci_regmap_init_i2c(client, 16);
 	if (IS_ERR(ov2680->regmap))
@@ -1198,58 +1193,7 @@ static int ov2680_probe(struct i2c_client *client)
 	if (ret)
 		return ret;
 
-	/*
-	 * Power up and verify the chip now, so that if runtime pm is
-	 * disabled the chip is left on and streaming will work.
-	 */
-	ret = ov2680_power_on(dev);
-	if (ret < 0)
-		return ret;
-
-	ret = ov2680_check_id(ov2680);
-	if (ret < 0)
-		goto err_powerdown;
-
-	pm_runtime_set_active(&client->dev);
-	pm_runtime_get_noresume(&client->dev);
-	pm_runtime_enable(&client->dev);
-
-	ret = ov2680_v4l2_register(ov2680);
-	if (ret < 0)
-		goto err_pm_runtime;
-
-	pm_runtime_set_autosuspend_delay(&client->dev, 1000);
-	pm_runtime_use_autosuspend(&client->dev);
-	pm_runtime_put_autosuspend(&client->dev);
-
-	return 0;
-
-err_pm_runtime:
-	pm_runtime_disable(&client->dev);
-	pm_runtime_put_noidle(&client->dev);
-err_powerdown:
-	ov2680_power_off(dev);
-	dev_err(dev, "ov2680 init fail: %d\n", ret);
-
-	return ret;
-}
-
-static void ov2680_remove(struct i2c_client *client)
-{
-	struct v4l2_subdev *sd = i2c_get_clientdata(client);
-	struct ov2680_dev *ov2680 = to_ov2680_dev(sd);
-
-	v4l2_async_unregister_subdev(&ov2680->sd);
-	media_entity_cleanup(&ov2680->sd.entity);
-
-	/*
-	 * Disable runtime PM. In case runtime PM is disabled in the kernel,
-	 * make sure to turn power off manually.
-	 */
-	pm_runtime_disable(&client->dev);
-	if (!pm_runtime_status_suspended(&client->dev))
-		ov2680_power_off(&client->dev);
-	pm_runtime_set_suspended(&client->dev);
+	return ov2680_v4l2_register(ov2680);
 }
 
 static DEFINE_RUNTIME_DEV_PM_OPS(ov2680_pm_ops, ov2680_power_off,
@@ -1275,7 +1219,6 @@ static struct i2c_driver ov2680_i2c_driver = {
 		.acpi_match_table = ov2680_acpi_ids,
 	},
 	.probe		= ov2680_probe,
-	.remove		= ov2680_remove,
 };
 module_i2c_driver(ov2680_i2c_driver);
 
