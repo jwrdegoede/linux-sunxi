@@ -282,6 +282,7 @@ bool force_storage_d3(void)
 #define ACPI_QUIRK_SKIP_ACPI_AC_AND_BATTERY			BIT(4)
 #define ACPI_QUIRK_USE_ACPI_AC_AND_BATTERY			BIT(5)
 #define ACPI_QUIRK_SKIP_GPIO_EVENT_HANDLERS			BIT(6)
+#define ACPI_QUIRK_SKIP_SOME_I2C_CLIENTS			BIT(7)
 
 static const struct dmi_system_id acpi_quirk_skip_dmi_ids[] = {
 	/*
@@ -355,7 +356,7 @@ static const struct dmi_system_id acpi_quirk_skip_dmi_ids[] = {
 					ACPI_QUIRK_SKIP_GPIO_EVENT_HANDLERS),
 	},
 	{
-		/* Lenovo Yoga Book X90F/L */
+		/* Lenovo Yoga Book X90F/L (Android BIOS / ACPI tables) */
 		.matches = {
 			DMI_EXACT_MATCH(DMI_SYS_VENDOR, "Intel Corporation"),
 			DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "CHERRYVIEW D1 PLATFORM"),
@@ -365,6 +366,15 @@ static const struct dmi_system_id acpi_quirk_skip_dmi_ids[] = {
 					ACPI_QUIRK_UART1_SKIP |
 					ACPI_QUIRK_SKIP_ACPI_AC_AND_BATTERY |
 					ACPI_QUIRK_SKIP_GPIO_EVENT_HANDLERS),
+	},
+	{
+		/* Lenovo Yoga Book X91F/L (Windows BIOS / ACPI tables) */
+		.matches = {
+			DMI_MATCH(DMI_SYS_VENDOR, "LENOVO"),
+			/* Exclude the ending F/L to match both variants */
+			DMI_MATCH(DMI_PRODUCT_NAME, "Lenovo YB1-X91"),
+		},
+		.driver_data = (void *)(ACPI_QUIRK_SKIP_SOME_I2C_CLIENTS),
 	},
 	{
 		/* Lenovo Yoga Tablet 2 1050F/L */
@@ -473,6 +483,16 @@ static const struct acpi_device_id i2c_acpi_known_good_ids[] = {
 	{}
 };
 
+/*
+ * On some devices the tables are mostly ok and instantiating i2c-clients
+ * should only be skipped for some devices because the drivers require extra
+ * platform data which will be provided by the x86-android-tablets code.
+ */
+static const struct acpi_device_id i2c_acpi_known_bad_ids[] = {
+	{ "DRV2604", 0 },  /* TI DRV2604L haptics */
+	{}
+};
+
 bool acpi_quirk_skip_i2c_client_enumeration(struct acpi_device *adev)
 {
 	const struct dmi_system_id *dmi_id;
@@ -483,6 +503,10 @@ bool acpi_quirk_skip_i2c_client_enumeration(struct acpi_device *adev)
 		return false;
 
 	quirks = (unsigned long)dmi_id->driver_data;
+
+	if (quirks & ACPI_QUIRK_SKIP_SOME_I2C_CLIENTS)
+		return !acpi_match_device_ids(adev, i2c_acpi_known_bad_ids);
+
 	if (!(quirks & ACPI_QUIRK_SKIP_I2C_CLIENTS))
 		return false;
 
