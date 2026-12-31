@@ -6,14 +6,18 @@
  */
 
 #include <linux/acpi.h>
+#include <linux/bitmap.h>
+#include <linux/clk.h>
 #include <linux/dev_printk.h>
 #include <linux/device.h>
 #include <linux/module.h>
 #include <linux/pm_runtime.h>
+#include <linux/property.h>
 #include <media/media-entity.h>
 #include <media/v4l2-async.h>
 #include <media/v4l2-cci.h>
 #include <media/v4l2-common.h>
+#include <media/v4l2-fwnode.h>
 #include <media/v4l2-sensor.h>
 #include <media/v4l2-subdev.h>
 
@@ -75,6 +79,102 @@ int v4l2_sensor_disable_streams(struct v4l2_subdev *sd,
 	return 0;
 }
 EXPORT_SYMBOL_GPL(v4l2_sensor_disable_streams);
+
+int v4l2_sensor_check_hwcfg(struct v4l2_sensor_data *sens,
+			    const struct v4l2_sensor_csi_caps *csi_caps)
+{
+	struct fwnode_handle *ep, *fwnode = dev_fwnode(sens->sd.dev);
+	struct v4l2_fwnode_endpoint bus_cfg = {
+		.bus_type = V4L2_MBUS_CSI2_DPHY
+	};
+	int i, extclk_idx, lanes, ret;
+	unsigned long rate;
+
+	/*
+	 * Sometimes the fwnode graph is initialized by the bridge driver,
+	 * wait for this.
+	 */
+	ep = fwnode_graph_get_next_endpoint(fwnode, NULL);
+	if (!ep)
+		return dev_err_probe(sens->sd.dev, -EPROBE_DEFER,
+				     "waiting for fwnode graph endpoint\n");
+
+	ret = v4l2_fwnode_endpoint_alloc_parse(ep, &bus_cfg);
+	fwnode_handle_put(ep);
+	if (ret)
+		return dev_err_probe(sens->sd.dev, ret, "parsing endpoint\n");
+
+	lanes = bus_cfg.bus.mipi_csi2.num_data_lanes;
+	if (!(csi_caps->data_lanes_mask & BIT(lanes))) {
+		ret = dev_err_probe(sens->sd.dev, -EINVAL,
+				    "CSI2 lane-count %d is not supported\n",
+				    lanes);
+		goto check_hwcfg_error;
+	}
+
+	sens->csi_data_lanes = lanes;
+
+	if (sens->flags & V4L2_SENSOR_FL_LEGACY_CLK)
+		sens->extclk =
+			devm_v4l2_sensor_clk_get_legacy(sens->sd.dev,
+							csi_caps->extclk_id,
+							false,
+							csi_caps->extclk_rate);
+	else if (sens->flags & V4L2_SENSOR_FL_FIXED_LEGACY_CLK)
+		sens->extclk =
+			devm_v4l2_sensor_clk_get_legacy(sens->sd.dev,
+							csi_caps->extclk_id,
+							true,
+							csi_caps->extclk_rate);
+	else
+		sens->extclk =
+			devm_v4l2_sensor_clk_get(sens->sd.dev,
+						 csi_caps->extclk_id);
+
+	if (IS_ERR(sens->extclk))
+		return dev_err_probe(sens->sd.dev, PTR_ERR(sens->extclk),
+				     "getting clock\n");
+
+	rate = clk_get_rate(sens->extclk);
+	for (i = 0; i < csi_caps->extclk_rates_count; i++) {
+		if (csi_caps->extclk_rates[i] == rate) {
+			sens->extclk_rate_index = i;
+			break;
+		}
+	}
+	if (i == csi_caps->extclk_rates_count)
+		return dev_err_probe(sens->sd.dev, -EINVAL,
+				     "external clock %lu is not supported\n",
+				     rate);
+
+	ret = v4l2_link_freq_to_bitmap(sens->sd.dev, bus_cfg.link_frequencies,
+				       bus_cfg.nr_of_link_frequencies,
+				       csi_caps->link_frequencies,
+				       csi_caps->link_freq_count,
+				       &sens->csi_link_freq_mask);
+	if (ret)
+		goto check_hwcfg_error;
+
+	/* Filter freq-mask entries by CSI data lane count and extclk rates */
+	for_each_set_bit(i, &sens->csi_link_freq_mask, BITS_PER_LONG) {
+		if (!(csi_caps->link_freq_lanes_mask[i] & BIT(lanes)))
+			sens->csi_link_freq_mask &= ~BIT(i);
+		if (!(csi_caps->link_freq_clk_rates_mask[i] & BIT(extclk_idx)))
+			sens->csi_link_freq_mask &= ~BIT(i);
+	}
+
+	if (!sens->csi_link_freq_mask) {
+		ret = dev_err_probe(sens->sd.dev, -EINVAL,
+				    "no supported link-freq lane-count combo found\n");
+		goto check_hwcfg_error;
+	}
+
+check_hwcfg_error:
+	v4l2_fwnode_endpoint_free(&bus_cfg);
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(v4l2_sensor_check_hwcfg);
 
 static void v4l2_sensor_unregister(void *sens_data)
 {

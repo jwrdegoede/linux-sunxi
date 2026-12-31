@@ -12,6 +12,7 @@
 #include <media/media-entity.h>
 #include <media/v4l2-subdev.h>
 
+struct clk;
 struct device;
 struct regmap;
 struct v4l2_sensor_data;
@@ -40,11 +41,19 @@ struct v4l2_sensor_ops {
  *
  * @V4L2_SENSOR_FL_NO_AUTOSUSPEND:	Disable autosuspend init in
  *					devm_v4l2_sensor_register()
+ * @V4L2_SENSOR_FL_LEGACY_CLK:		Make v4l2_sensor_check_hwcfg() use
+ *					devm_v4l2_sensor_clk_get_legacy() with
+ *					fixed_rate=false
+ * @V4L2_SENSOR_FL_FIXED_LEGACY_CLK:	Make v4l2_sensor_check_hwcfg() use
+ *					devm_v4l2_sensor_clk_get_legacy() with
+ *					fixed_rate=true
  *
  * This enum is used for the flags member of struct v4l2_sensor_data.
  */
 enum v4l2_sensor_flags {
 	V4L2_SENSOR_FL_NO_AUTOSUSPEND		= BIT(0),
+	V4L2_SENSOR_FL_LEGACY_CLK		= BIT(1),
+	V4L2_SENSOR_FL_FIXED_LEGACY_CLK		= BIT(2),
 };
 
 /**
@@ -54,7 +63,11 @@ enum v4l2_sensor_flags {
  * @pad:		The pad for the sensor
  * @ops:		v4l2_sensor_ops struct for the sensor
  * @regmap:		Regmap for the sensor or NULL
+ * @extclk:		Sensor external clock
  * @flags:		Flags from v4l2_sensor_flags enum
+ * @csi_link_freq_mask:	Valid CSI link frequencies mask
+ * @csi_data_lanes:	CSI data lanes count
+ * @extclk_rate_index:	v4l2_sensor_csi_caps.extclk_rates index
  * @detected:		True after a successful detect op call
  *
  * This struct contains data used by the various v4l2 sensor helpers.
@@ -67,7 +80,11 @@ struct v4l2_sensor_data {
 	struct media_pad pad;
 	const struct v4l2_sensor_ops *ops;
 	struct regmap *regmap;
+	struct clk *extclk;
 	unsigned long flags;
+	unsigned long csi_link_freq_mask;
+	int csi_data_lanes;
+	int extclk_rate_index;
 	bool detected;
 };
 
@@ -180,5 +197,60 @@ int v4l2_sensor_enable_streams(struct v4l2_subdev *sd,
 int v4l2_sensor_disable_streams(struct v4l2_subdev *sd,
 				struct v4l2_subdev_state *sd_state,
 				u32 pad, u64 streams_mask);
+
+/*
+ * struct v4l2_sensor_csi_caps - structure describing sensor csi caps
+ *
+ * @link_frequencies:		Array of supported CSI link frequencies in Hz
+ * @link_freq_lanes_mask:	Array holding one bitmask per supported freq
+ *				with the mask describing which CSI data lane
+ *				counts are supported for that CSI link frequency
+ * @link_freq_clk_rates_mask:	Array holding one bitmask per supported freq
+ *				with the mask describing which extclk rates
+ *				are supported for that CSI link frequency
+ * @extclk_rates:		Array of supported external clk source (extclk)
+ *				rates.
+ * @extclk_id:			External clock consumer ID or NULL
+ * @extclk_rate:		Default or fixed external clock rate if legacy
+ *				clock handling is selected through the flags
+ * @data_lanes_mask:		Bitmask holding supported CSI data lane counts
+ *				E.g. BIT(1) | BIT(2) for sensors supporting
+ *				1 or 2 data lanes operation
+ * @link_freq_count:		Supported link-freq (and masks) count
+ * @extclk_rates_count:		Supported extclk rates count
+ *
+ * This structure describes the sensor's csi link and external clock
+ * capabilities. This is used by the v4l2_sensor_check_hwcfg() helper to check
+ * that the CSI link config and external clock provided by the firmware are
+ * supported by the sensor.
+ */
+struct v4l2_sensor_csi_caps {
+	const s64 *link_frequencies;
+	const int *link_freq_lanes_mask;
+	const int *link_freq_clk_rates_mask;
+	const unsigned long *extclk_rates;
+	const char *extclk_id;
+	unsigned long extclk_rate;
+	int data_lanes_mask;
+	int link_freq_count;
+	int extclk_rates_count;
+};
+
+/**
+ * v4l2_sensor_check_hwcfg - Check hw config is compatible with sensor
+ *
+ * @sens:		v4l2_sensor_data struct for the sensor
+ * @csi_caps:		structure describing sensor csi caps
+ *
+ * This function checks that the CSI link config and external clock provided by
+ * the firmware are supported by the sensor. This also takes care of getting
+ * the external clock as that is necessary to validate the external clock rate.
+ * On success this sets the extclk, extclk_rate_index, csi_link_freq_mask and
+ * csi_data_lanes members of @sens.
+ *
+ * @return: 0 on success or a negative errno on failure.
+ */
+int v4l2_sensor_check_hwcfg(struct v4l2_sensor_data *sens,
+			    const struct v4l2_sensor_csi_caps *csi_caps);
 
 #endif /* V4L2_SENSOR_H_ */
