@@ -12,6 +12,7 @@
 
 #include <linux/clk.h>
 #include <linux/delay.h>
+#include <linux/devm-helpers.h>
 #include <linux/err.h>
 #include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
@@ -967,7 +968,9 @@ static int ov2680_v4l2_register(struct ov2680_dev *sensor)
 	if (ret < 0)
 		return ret;
 
-	v4l2_ctrl_handler_init(hdl, 11);
+	ret = devm_v4l2_ctrl_handler_init(sensor->dev, hdl, 11);
+	if (ret)
+		return ret;
 
 	hdl->lock = &sensor->lock;
 
@@ -1027,7 +1030,6 @@ static int ov2680_v4l2_register(struct ov2680_dev *sensor)
 
 cleanup_entity:
 	media_entity_cleanup(&sensor->sd.entity);
-	v4l2_ctrl_handler_free(hdl);
 
 	return ret;
 }
@@ -1192,7 +1194,9 @@ static int ov2680_probe(struct i2c_client *client)
 		return ret;
 	}
 
-	mutex_init(&sensor->lock);
+	ret = devm_mutex_init(dev, &sensor->lock);
+	if (ret)
+		return ret;
 
 	/*
 	 * Power up and verify the chip now, so that if runtime pm is
@@ -1200,7 +1204,7 @@ static int ov2680_probe(struct i2c_client *client)
 	 */
 	ret = ov2680_power_on(dev);
 	if (ret < 0)
-		goto lock_destroy;
+		return ret;
 
 	ret = ov2680_check_id(sensor);
 	if (ret < 0)
@@ -1225,9 +1229,7 @@ err_pm_runtime:
 	pm_runtime_put_noidle(&client->dev);
 err_powerdown:
 	ov2680_power_off(dev);
-lock_destroy:
 	dev_err(dev, "ov2680 init fail: %d\n", ret);
-	mutex_destroy(&sensor->lock);
 
 	return ret;
 }
@@ -1238,9 +1240,7 @@ static void ov2680_remove(struct i2c_client *client)
 	struct ov2680_dev *sensor = to_ov2680_dev(sd);
 
 	v4l2_async_unregister_subdev(&sensor->sd);
-	mutex_destroy(&sensor->lock);
 	media_entity_cleanup(&sensor->sd.entity);
-	v4l2_ctrl_handler_free(&sensor->ctrls.handler);
 
 	/*
 	 * Disable runtime PM. In case runtime PM is disabled in the kernel,
