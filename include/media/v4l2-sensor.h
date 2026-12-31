@@ -22,11 +22,17 @@ struct v4l2_sensor_data;
  * @detect:		Detect op, optional, called with device powered up
  * @power_up:		Op to turn the sensor on
  * @power_down:		Op to turn the sensor off
+ * @enable_streams:	Enable streaming op, called with device powered up
+ * @disable_streams:	Disable streaming op
  */
 struct v4l2_sensor_ops {
 	int (*detect)(struct v4l2_sensor_data *sens);
 	int (*power_up)(struct device *dev);
 	int (*power_down)(struct device *dev);
+	int (*enable_streams)(struct v4l2_sensor_data *sens,
+			      struct v4l2_subdev_state *state);
+	void (*disable_streams)(struct v4l2_sensor_data *sens,
+				struct v4l2_subdev_state *state);
 };
 
 /**
@@ -139,5 +145,40 @@ int devm_v4l2_sensor_register_i2c(struct v4l2_sensor_data *sens,
 				  struct i2c_client *client,
 				  const struct v4l2_subdev_ops *ops,
 				  int cci_address_bits);
+
+/**
+ * v4l2_sensor_enable_streams - v4l2_subdev_pad_ops.enable_streams helper
+ *
+ * @sd:			Sensor subdev
+ * @sd_state:		Subdev active state
+ * @pad:		Pad on which to enable streams
+ * @streams_mask:	Bitmask of which streams to enable
+ *
+ * V4L2 sensor helper for implementing v4l2_subdev_pad_ops.enable_streams.
+ * This helper takes care of runtime-pm and calls v4l2_sensor_ops.detect
+ * on the first stream on.
+ *
+ * @return: 0 on success or a negative errno on failure.
+ */
+int v4l2_sensor_enable_streams(struct v4l2_subdev *sd,
+			       struct v4l2_subdev_state *sd_state,
+			       u32 pad, u64 streams_mask);
+
+/**
+ * v4l2_sensor_disable_streams - v4l2_subdev_pad_ops.disable_streams helper
+ *
+ * @sd:			Sensor subdev
+ * @sd_state:		Subdev active state
+ * @pad:		Pad on which to disable streams
+ * @streams_mask:	Bitmask of which streams to disable
+ *
+ * V4L2 sensor helper for implementing v4l2_subdev_pad_ops.disable_streams.
+ * This helper takes care of runtime-pm.
+ *
+ * @return: 0 on success or a negative errno on failure.
+ */
+int v4l2_sensor_disable_streams(struct v4l2_subdev *sd,
+				struct v4l2_subdev_state *sd_state,
+				u32 pad, u64 streams_mask);
 
 #endif /* V4L2_SENSOR_H_ */

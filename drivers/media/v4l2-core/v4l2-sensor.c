@@ -26,6 +26,56 @@ devm_v4l2_sensor_alloc(struct device *dev, size_t driver_data_size)
 }
 EXPORT_SYMBOL_GPL(devm_v4l2_sensor_alloc);
 
+int v4l2_sensor_enable_streams(struct v4l2_subdev *sd,
+			       struct v4l2_subdev_state *sd_state,
+			       u32 pad, u64 streams_mask)
+{
+	struct v4l2_sensor_data *sens = v4l2_sensor_from_sd(sd);
+	int ret;
+
+	if (!(streams_mask & BIT_ULL(0)))
+		return 0;
+
+	ret = pm_runtime_resume_and_get(sd->dev);
+	if (ret)
+		return ret;
+
+	if (!sens->detected && sens->ops->detect) {
+		ret = sens->ops->detect(sens);
+		if (ret)
+			goto err_pm_runtime_put;
+
+		sens->detected = true;
+	}
+
+	ret = sens->ops->enable_streams(sens, sd_state);
+	if (ret)
+		goto err_pm_runtime_put;
+
+	return 0;
+
+err_pm_runtime_put:
+	pm_runtime_put(sd->dev);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(v4l2_sensor_enable_streams);
+
+int v4l2_sensor_disable_streams(struct v4l2_subdev *sd,
+				struct v4l2_subdev_state *sd_state,
+				u32 pad, u64 streams_mask)
+{
+	struct v4l2_sensor_data *sens = v4l2_sensor_from_sd(sd);
+
+	if (!(streams_mask & BIT_ULL(0)))
+		return 0;
+
+	sens->ops->disable_streams(sens, sd_state);
+	pm_runtime_put_autosuspend(sd->dev);
+
+	return 0;
+}
+EXPORT_SYMBOL_GPL(v4l2_sensor_disable_streams);
+
 static void v4l2_sensor_unregister(void *sens_data)
 {
 	struct v4l2_sensor_data *sens = sens_data;
