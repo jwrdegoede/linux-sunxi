@@ -366,6 +366,8 @@ static int ov2680_set_mode(struct ov2680_dev *ov2680)
 	u8 sensor_ctrl_0a, inc, fmt1, fmt2;
 	int ret = 0;
 
+	ov2680_calc_mode(ov2680);
+
 	if (ov2680->mode.binning) {
 		sensor_ctrl_0a = 0x23;
 		inc = 0x31;
@@ -628,7 +630,6 @@ static int ov2680_set_fmt(struct v4l2_subdev *sd,
 		return -EBUSY;
 
 	ov2680->mode.fmt = format->format;
-	ov2680_calc_mode(ov2680);
 
 	/* vblank range is height dependent adjust and reset to default */
 	max = OV2680_MAX_VBLANK - height;
@@ -892,7 +893,6 @@ static int ov2680_mode_init(struct ov2680_dev *ov2680)
 	ov2680->mode.crop = ov2680_default_crop;
 	ov2680_fill_format(ov2680, &ov2680->mode.fmt,
 			   OV2680_DEFAULT_WIDTH, OV2680_DEFAULT_HEIGHT);
-	ov2680_calc_mode(ov2680);
 
 	ov2680->mode.frame_interval.denominator = OV2680_FRAME_RATE;
 	ov2680->mode.frame_interval.numerator = 1;
