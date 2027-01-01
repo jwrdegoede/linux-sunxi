@@ -12,7 +12,6 @@
 
 #include <linux/clk.h>
 #include <linux/delay.h>
-#include <linux/devm-helpers.h>
 #include <linux/err.h>
 #include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
@@ -159,7 +158,6 @@ struct ov2680_dev {
 	struct regulator_bulk_data	supplies[OV2680_NUM_SUPPLIES];
 
 	struct gpio_desc		*pwdn_gpio;
-	struct mutex			lock; /* protect members */
 
 	struct ov2680_ctrls		ctrls;
 	struct ov2680_mode		mode;
@@ -564,9 +562,7 @@ static int ov2680_get_frame_interval(struct v4l2_subdev *sd,
 	if (fi->which != V4L2_SUBDEV_FORMAT_ACTIVE)
 		return -EINVAL;
 
-	mutex_lock(&ov2680->lock);
 	fi->interval = ov2680->mode.frame_interval;
-	mutex_unlock(&ov2680->lock);
 
 	return 0;
 }
@@ -595,9 +591,7 @@ static int ov2680_get_fmt(struct v4l2_subdev *sd,
 	fmt = __ov2680_get_pad_format(ov2680, sd_state, format->pad,
 				      format->which);
 
-	mutex_lock(&ov2680->lock);
 	format->format = *fmt;
-	mutex_unlock(&ov2680->lock);
 
 	return 0;
 }
@@ -633,8 +627,6 @@ static int ov2680_set_fmt(struct v4l2_subdev *sd,
 	if (v4l2_subdev_is_streaming(sd))
 		return -EBUSY;
 
-	mutex_lock(&ov2680->lock);
-
 	ov2680->mode.fmt = format->format;
 	ov2680_calc_mode(ov2680);
 
@@ -644,25 +636,20 @@ static int ov2680_set_fmt(struct v4l2_subdev *sd,
 	ret = __v4l2_ctrl_modify_range(ov2680->ctrls.vblank, OV2680_MIN_VBLANK,
 				       max, 1, def);
 	if (ret)
-		goto unlock;
+		return ret;
 
 	ret = __v4l2_ctrl_s_ctrl(ov2680->ctrls.vblank, def);
 	if (ret)
-		goto unlock;
+		return ret;
 
 	/* exposure range depends on vts which may have changed */
 	ret = ov2680_exposure_update_range(ov2680);
 	if (ret)
-		goto unlock;
+		return ret;
 
 	/* adjust hblank value for new width */
 	def = OV2680_PIXELS_PER_LINE - width;
-	ret = __v4l2_ctrl_modify_range(ov2680->ctrls.hblank, def, def, 1, def);
-
-unlock:
-	mutex_unlock(&ov2680->lock);
-
-	return ret;
+	return __v4l2_ctrl_modify_range(ov2680->ctrls.hblank, def, def, 1, def);
 }
 
 static int ov2680_get_selection(struct v4l2_subdev *sd,
@@ -674,10 +661,8 @@ static int ov2680_get_selection(struct v4l2_subdev *sd,
 
 	switch (sel->target) {
 	case V4L2_SEL_TGT_CROP:
-		mutex_lock(&ov2680->lock);
 		sel->r = *__ov2680_get_pad_crop(ov2680, state, sel->pad,
 						sel->which);
-		mutex_unlock(&ov2680->lock);
 		break;
 	case V4L2_SEL_TGT_NATIVE_SIZE:
 	case V4L2_SEL_TGT_CROP_BOUNDS:
@@ -731,7 +716,6 @@ static int ov2680_set_selection(struct v4l2_subdev *sd,
 
 	crop = __ov2680_get_pad_crop(ov2680, state, sel->pad, sel->which);
 
-	mutex_lock(&ov2680->lock);
 	if (rect.width != crop->width || rect.height != crop->height) {
 		/*
 		 * Reset the output image size if the crop rectangle size has
@@ -744,7 +728,6 @@ static int ov2680_set_selection(struct v4l2_subdev *sd,
 	}
 
 	*crop = rect;
-	mutex_unlock(&ov2680->lock);
 
 	sel->r = rect;
 
@@ -933,8 +916,6 @@ static int ov2680_v4l2_register(struct ov2680_dev *ov2680)
 	if (ret)
 		return ret;
 
-	hdl->lock = &ov2680->lock;
-
 	ctrls->vflip = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_VFLIP, 0, 1, 1, 0);
 	ctrls->hflip = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_HFLIP, 0, 1, 1, 0);
 
@@ -980,6 +961,7 @@ static int ov2680_v4l2_register(struct ov2680_dev *ov2680)
 	ctrls->hblank->flags |= V4L2_CTRL_FLAG_READ_ONLY;
 
 	sens->sd.ctrl_handler = hdl;
+	sens->sd.state_lock = hdl->lock;
 
 	return devm_v4l2_sensor_register_i2c(sens, client,
 					     &ov2680_subdev_ops, 16);
@@ -1155,10 +1137,6 @@ static int ov2680_probe(struct i2c_client *client)
 		dev_err(dev, "failed to get regulators\n");
 		return ret;
 	}
-
-	ret = devm_mutex_init(dev, &ov2680->lock);
-	if (ret)
-		return ret;
 
 	return ov2680_v4l2_register(ov2680);
 }
