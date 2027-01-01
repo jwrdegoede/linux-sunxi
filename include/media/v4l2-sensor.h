@@ -13,6 +13,7 @@
 #include <media/v4l2-subdev.h>
 
 struct device;
+struct regmap;
 struct v4l2_sensor_data;
 
 /**
@@ -46,6 +47,7 @@ enum v4l2_sensor_flags {
  * @sd:			The subdev for the sensor
  * @pad:		The pad for the sensor
  * @ops:		v4l2_sensor_ops struct for the sensor
+ * @regmap:		Regmap for the sensor or NULL
  * @flags:		Flags from v4l2_sensor_flags enum
  * @detected:		True after a successful detect op call
  *
@@ -58,6 +60,7 @@ struct v4l2_sensor_data {
 	struct v4l2_subdev sd;
 	struct media_pad pad;
 	const struct v4l2_sensor_ops *ops;
+	struct regmap *regmap;
 	unsigned long flags;
 	bool detected;
 };
@@ -116,5 +119,25 @@ devm_v4l2_sensor_alloc(struct device *dev, size_t driver_data_size);
  * @return: 0 on success or a negative errno on failure.
  */
 int devm_v4l2_sensor_register(struct v4l2_sensor_data *sens);
+
+/**
+ * devm_v4l2_sensor_register_i2c - devm_v4l2_sensor_register() for I2C sensors
+ *
+ * @sens:		v4l2_sensor_data struct for the sensor
+ * @client:		I2C client for the sensor
+ * @ops:		v4l2_subdev_ops struct for the sensor
+ * @cci_address_bits:	CCI register-address width to use (8 or 16)
+ *
+ * Wrapper around devm_v4l2_sensor_register() for I2C sensors, this sets
+ * the regmap using devm_cci_regmap_init_i2c() and calls v4l2_i2c_subdev_init()
+ * before calling devm_v4l2_sensor_register(). See devm_v4l2_sensor_register()
+ * for more details.
+ *
+ * @return: 0 on success or a negative errno on failure.
+ */
+int devm_v4l2_sensor_register_i2c(struct v4l2_sensor_data *sens,
+				  struct i2c_client *client,
+				  const struct v4l2_subdev_ops *ops,
+				  int cci_address_bits);
 
 #endif /* V4L2_SENSOR_H_ */

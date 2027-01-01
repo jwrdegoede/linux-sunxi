@@ -12,6 +12,8 @@
 #include <linux/pm_runtime.h>
 #include <media/media-entity.h>
 #include <media/v4l2-async.h>
+#include <media/v4l2-cci.h>
+#include <media/v4l2-common.h>
 #include <media/v4l2-sensor.h>
 #include <media/v4l2-subdev.h>
 
@@ -134,6 +136,21 @@ error_power_off:
 	return ret;
 }
 EXPORT_SYMBOL_GPL(devm_v4l2_sensor_register);
+
+int devm_v4l2_sensor_register_i2c(struct v4l2_sensor_data *sens,
+				  struct i2c_client *client,
+				  const struct v4l2_subdev_ops *ops,
+				  int cci_address_bits)
+{
+	sens->regmap = devm_cci_regmap_init_i2c(client, cci_address_bits);
+	if (IS_ERR(sens->regmap))
+		return PTR_ERR(sens->regmap);
+
+	v4l2_i2c_subdev_init(&sens->sd, client, ops);
+
+	return devm_v4l2_sensor_register(sens);
+}
+EXPORT_SYMBOL_GPL(devm_v4l2_sensor_register_i2c);
 
 MODULE_LICENSE("GPL");
 MODULE_AUTHOR("Hans de Goede <hansg@kernel.org>");
