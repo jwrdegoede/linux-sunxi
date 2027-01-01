@@ -514,7 +514,7 @@ err_disable_regulators:
 }
 
 static int ov2680_get_frame_interval(struct v4l2_subdev *sd,
-				     struct v4l2_subdev_state *sd_state,
+				     struct v4l2_subdev_state *state,
 				     struct v4l2_subdev_frame_interval *fi)
 {
 	fi->interval.denominator = OV2680_FRAME_RATE;
@@ -666,13 +666,13 @@ static int ov2680_set_selection(struct v4l2_subdev *sd,
 }
 
 static int ov2680_init_state(struct v4l2_subdev *sd,
-			     struct v4l2_subdev_state *sd_state)
+			     struct v4l2_subdev_state *state)
 {
 	struct ov2680_dev *ov2680 = to_ov2680_dev(sd);
 
-	*v4l2_subdev_state_get_crop(sd_state, 0) = ov2680_default_crop;
+	*v4l2_subdev_state_get_crop(state, 0) = ov2680_default_crop;
 
-	ov2680_fill_format(ov2680, v4l2_subdev_state_get_format(sd_state, 0),
+	ov2680_fill_format(ov2680, v4l2_subdev_state_get_format(state, 0),
 			   OV2680_DEFAULT_WIDTH, OV2680_DEFAULT_HEIGHT);
 	return 0;
 }
@@ -697,7 +697,7 @@ static int ov2680_enum_frame_size(struct v4l2_subdev *sd,
 }
 
 static bool ov2680_valid_frame_size(struct v4l2_subdev *sd,
-				    struct v4l2_subdev_state *sd_state,
+				    struct v4l2_subdev_state *state,
 				    struct v4l2_subdev_frame_interval_enum *fie)
 {
 	struct v4l2_subdev_frame_size_enum fse = {
@@ -709,7 +709,7 @@ static bool ov2680_valid_frame_size(struct v4l2_subdev *sd,
 	for (i = 0; i < OV2680_FRAME_SIZES; i++) {
 		fse.index = i;
 
-		if (ov2680_enum_frame_size(sd, sd_state, &fse))
+		if (ov2680_enum_frame_size(sd, state, &fse))
 			return false;
 
 		if (fie->width == fse.min_width &&
@@ -721,11 +721,11 @@ static bool ov2680_valid_frame_size(struct v4l2_subdev *sd,
 }
 
 static int ov2680_enum_frame_interval(struct v4l2_subdev *sd,
-			      struct v4l2_subdev_state *sd_state,
+			      struct v4l2_subdev_state *state,
 			      struct v4l2_subdev_frame_interval_enum *fie)
 {
 	/* Only 1 framerate */
-	if (fie->index || !ov2680_valid_frame_size(sd, sd_state, fie))
+	if (fie->index || !ov2680_valid_frame_size(sd, state, fie))
 		return -EINVAL;
 
 	fie->interval.denominator = OV2680_FRAME_RATE;
