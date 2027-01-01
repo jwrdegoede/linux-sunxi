@@ -149,7 +149,6 @@ struct ov2680_mode {
 
 struct ov2680_dev {
 	struct device			*dev;
-	struct regmap			*regmap;
 	struct v4l2_sensor_data		*sens;
 
 	struct clk			*xvclk;
@@ -365,6 +364,7 @@ static void ov2680_calc_mode(struct ov2680_dev *ov2680)
 
 static int ov2680_set_mode(struct ov2680_dev *ov2680)
 {
+	struct regmap *regmap = ov2680->sens->regmap;
 	u8 sensor_ctrl_0a, inc, fmt1, fmt2;
 	int ret = 0;
 
@@ -380,33 +380,27 @@ static int ov2680_set_mode(struct ov2680_dev *ov2680)
 		fmt2 = 0x00;
 	}
 
-	cci_write(ov2680->regmap, OV2680_REG_SENSOR_CTRL_0A,
-		  sensor_ctrl_0a, &ret);
-	cci_write(ov2680->regmap, OV2680_REG_HORIZONTAL_START,
+	cci_write(regmap, OV2680_REG_SENSOR_CTRL_0A, sensor_ctrl_0a, &ret);
+	cci_write(regmap, OV2680_REG_HORIZONTAL_START,
 		  ov2680->mode.h_start, &ret);
-	cci_write(ov2680->regmap, OV2680_REG_VERTICAL_START,
+	cci_write(regmap, OV2680_REG_VERTICAL_START,
 		  ov2680->mode.v_start, &ret);
-	cci_write(ov2680->regmap, OV2680_REG_HORIZONTAL_END,
-		  ov2680->mode.h_end, &ret);
-	cci_write(ov2680->regmap, OV2680_REG_VERTICAL_END,
-		  ov2680->mode.v_end, &ret);
-	cci_write(ov2680->regmap, OV2680_REG_HORIZONTAL_OUTPUT_SIZE,
+	cci_write(regmap, OV2680_REG_HORIZONTAL_END, ov2680->mode.h_end, &ret);
+	cci_write(regmap, OV2680_REG_VERTICAL_END, ov2680->mode.v_end, &ret);
+	cci_write(regmap, OV2680_REG_HORIZONTAL_OUTPUT_SIZE,
 		  ov2680->mode.h_output_size, &ret);
-	cci_write(ov2680->regmap, OV2680_REG_VERTICAL_OUTPUT_SIZE,
+	cci_write(regmap, OV2680_REG_VERTICAL_OUTPUT_SIZE,
 		  ov2680->mode.v_output_size, &ret);
-	cci_write(ov2680->regmap, OV2680_REG_TIMING_HTS,
-		  OV2680_PIXELS_PER_LINE, &ret);
+	cci_write(regmap, OV2680_REG_TIMING_HTS, OV2680_PIXELS_PER_LINE, &ret);
 	/* VTS gets set by the vblank ctrl */
-	cci_write(ov2680->regmap, OV2680_REG_ISP_X_WIN, 0, &ret);
-	cci_write(ov2680->regmap, OV2680_REG_ISP_Y_WIN, 0, &ret);
-	cci_write(ov2680->regmap, OV2680_REG_X_INC, inc, &ret);
-	cci_write(ov2680->regmap, OV2680_REG_Y_INC, inc, &ret);
-	cci_write(ov2680->regmap, OV2680_REG_X_WIN,
-		  ov2680->mode.h_output_size, &ret);
-	cci_write(ov2680->regmap, OV2680_REG_Y_WIN,
-		  ov2680->mode.v_output_size, &ret);
-	cci_write(ov2680->regmap, OV2680_REG_FORMAT1, fmt1, &ret);
-	cci_write(ov2680->regmap, OV2680_REG_FORMAT2, fmt2, &ret);
+	cci_write(regmap, OV2680_REG_ISP_X_WIN, 0, &ret);
+	cci_write(regmap, OV2680_REG_ISP_Y_WIN, 0, &ret);
+	cci_write(regmap, OV2680_REG_X_INC, inc, &ret);
+	cci_write(regmap, OV2680_REG_Y_INC, inc, &ret);
+	cci_write(regmap, OV2680_REG_X_WIN, ov2680->mode.h_output_size, &ret);
+	cci_write(regmap, OV2680_REG_Y_WIN, ov2680->mode.v_output_size, &ret);
+	cci_write(regmap, OV2680_REG_FORMAT1, fmt1, &ret);
+	cci_write(regmap, OV2680_REG_FORMAT2, fmt2, &ret);
 
 	return ret;
 }
@@ -418,7 +412,7 @@ static int ov2680_set_vflip(struct ov2680_dev *ov2680, s32 val)
 	if (v4l2_subdev_is_streaming(&ov2680->sens->sd))
 		return -EBUSY;
 
-	ret = cci_update_bits(ov2680->regmap, OV2680_REG_FORMAT1,
+	ret = cci_update_bits(ov2680->sens->regmap, OV2680_REG_FORMAT1,
 			      BIT(2), val ? BIT(2) : 0, NULL);
 	if (ret < 0)
 		return ret;
@@ -434,7 +428,7 @@ static int ov2680_set_hflip(struct ov2680_dev *ov2680, s32 val)
 	if (v4l2_subdev_is_streaming(&ov2680->sens->sd))
 		return -EBUSY;
 
-	ret = cci_update_bits(ov2680->regmap, OV2680_REG_FORMAT2,
+	ret = cci_update_bits(ov2680->sens->regmap, OV2680_REG_FORMAT2,
 			      BIT(2), val ? BIT(2) : 0, NULL);
 	if (ret < 0)
 		return ret;
@@ -443,31 +437,30 @@ static int ov2680_set_hflip(struct ov2680_dev *ov2680, s32 val)
 	return 0;
 }
 
-static int ov2680_test_pattern_set(struct ov2680_dev *ov2680, int value)
+static int ov2680_test_pattern_set(struct v4l2_sensor_data *sens, int value)
 {
 	int ret = 0;
 
 	if (!value)
-		return cci_update_bits(ov2680->regmap, OV2680_REG_ISP_CTRL00,
+		return cci_update_bits(sens->regmap, OV2680_REG_ISP_CTRL00,
 				       BIT(7), 0, NULL);
 
-	cci_update_bits(ov2680->regmap, OV2680_REG_ISP_CTRL00,
+	cci_update_bits(sens->regmap, OV2680_REG_ISP_CTRL00,
 			0x03, value - 1, &ret);
-	cci_update_bits(ov2680->regmap, OV2680_REG_ISP_CTRL00,
+	cci_update_bits(sens->regmap, OV2680_REG_ISP_CTRL00,
 			BIT(7), BIT(7), &ret);
 
 	return ret;
 }
 
-static int ov2680_gain_set(struct ov2680_dev *ov2680, u32 gain)
+static int ov2680_gain_set(struct v4l2_sensor_data *sens, u32 gain)
 {
-	return cci_write(ov2680->regmap, OV2680_REG_GAIN_PK, gain, NULL);
+	return cci_write(sens->regmap, OV2680_REG_GAIN_PK, gain, NULL);
 }
 
-static int ov2680_exposure_set(struct ov2680_dev *ov2680, u32 exp)
+static int ov2680_exposure_set(struct v4l2_sensor_data *sens, u32 exp)
 {
-	return cci_write(ov2680->regmap, OV2680_REG_EXPOSURE_PK, exp << 4,
-			 NULL);
+	return cci_write(sens->regmap, OV2680_REG_EXPOSURE_PK, exp << 4, NULL);
 }
 
 static int ov2680_exposure_update_range(struct ov2680_dev *ov2680)
@@ -481,15 +474,15 @@ static int ov2680_exposure_update_range(struct ov2680_dev *ov2680)
 
 static int ov2680_stream_enable(struct ov2680_dev *ov2680)
 {
+	struct v4l2_sensor_data *sens = ov2680->sens;
 	int ret;
 
-	ret = cci_write(ov2680->regmap, OV2680_REG_PLL_MULTIPLIER,
+	ret = cci_write(sens->regmap, OV2680_REG_PLL_MULTIPLIER,
 			ov2680->pll_mult, NULL);
 	if (ret < 0)
 		return ret;
 
-	ret = regmap_multi_reg_write(ov2680->regmap,
-				     ov2680_global_setting,
+	ret = regmap_multi_reg_write(sens->regmap, ov2680_global_setting,
 				     ARRAY_SIZE(ov2680_global_setting));
 	if (ret < 0)
 		return ret;
@@ -503,12 +496,12 @@ static int ov2680_stream_enable(struct ov2680_dev *ov2680)
 	if (ret < 0)
 		return ret;
 
-	return cci_write(ov2680->regmap, OV2680_REG_STREAM_CTRL, 1, NULL);
+	return cci_write(sens->regmap, OV2680_REG_STREAM_CTRL, 1, NULL);
 }
 
 static int ov2680_stream_disable(struct ov2680_dev *ov2680)
 {
-	return cci_write(ov2680->regmap, OV2680_REG_STREAM_CTRL, 0, NULL);
+	return cci_write(ov2680->sens->regmap, OV2680_REG_STREAM_CTRL, 0, NULL);
 }
 
 static int ov2680_power_off(struct device *dev)
@@ -533,8 +526,8 @@ static int ov2680_power_on(struct device *dev)
 	}
 
 	if (!ov2680->pwdn_gpio) {
-		ret = cci_write(ov2680->regmap, OV2680_REG_SOFT_RESET, 0x01,
-				NULL);
+		ret = cci_write(ov2680->sens->regmap, OV2680_REG_SOFT_RESET,
+				0x01, NULL);
 		if (ret != 0) {
 			dev_err(ov2680->dev, "sensor soft reset failed\n");
 			goto err_disable_regulators;
@@ -878,10 +871,10 @@ static int ov2680_s_ctrl(struct v4l2_ctrl *ctrl)
 
 	switch (ctrl->id) {
 	case V4L2_CID_ANALOGUE_GAIN:
-		ret = ov2680_gain_set(ov2680, ctrl->val);
+		ret = ov2680_gain_set(ov2680->sens, ctrl->val);
 		break;
 	case V4L2_CID_EXPOSURE:
-		ret = ov2680_exposure_set(ov2680, ctrl->val);
+		ret = ov2680_exposure_set(ov2680->sens, ctrl->val);
 		break;
 	case V4L2_CID_VFLIP:
 		ret = ov2680_set_vflip(ov2680, ctrl->val);
@@ -890,10 +883,10 @@ static int ov2680_s_ctrl(struct v4l2_ctrl *ctrl)
 		ret = ov2680_set_hflip(ov2680, ctrl->val);
 		break;
 	case V4L2_CID_TEST_PATTERN:
-		ret = ov2680_test_pattern_set(ov2680, ctrl->val);
+		ret = ov2680_test_pattern_set(ov2680->sens, ctrl->val);
 		break;
 	case V4L2_CID_VBLANK:
-		ret = cci_write(ov2680->regmap, OV2680_REG_TIMING_VTS,
+		ret = cci_write(ov2680->sens->regmap, OV2680_REG_TIMING_VTS,
 				ov2680->mode.fmt.height + ctrl->val, NULL);
 		break;
 	default:
@@ -958,7 +951,6 @@ static int ov2680_v4l2_register(struct ov2680_dev *ov2680)
 	struct v4l2_fwnode_device_properties props;
 	int def, max, ret = 0;
 
-	v4l2_i2c_subdev_init(&sens->sd, client, &ov2680_subdev_ops);
 	sens->sd.internal_ops = &ov2680_internal_ops;
 
 	ret = devm_v4l2_ctrl_handler_init(ov2680->dev, hdl, 11);
@@ -1013,7 +1005,8 @@ static int ov2680_v4l2_register(struct ov2680_dev *ov2680)
 
 	sens->sd.ctrl_handler = hdl;
 
-	return devm_v4l2_sensor_register(sens);
+	return devm_v4l2_sensor_register_i2c(sens, client,
+					     &ov2680_subdev_ops, 16);
 }
 
 static int ov2680_get_regulators(struct ov2680_dev *ov2680)
@@ -1033,8 +1026,8 @@ static int ov2680_check_id(struct v4l2_sensor_data *sens)
 	u64 chip_id, rev;
 	int ret = 0;
 
-	cci_read(ov2680->regmap, OV2680_REG_CHIP_ID, &chip_id, &ret);
-	cci_read(ov2680->regmap, OV2680_REG_SC_CMMN_SUB_ID, &rev, &ret);
+	cci_read(sens->regmap, OV2680_REG_CHIP_ID, &chip_id, &ret);
+	cci_read(sens->regmap, OV2680_REG_SC_CMMN_SUB_ID, &rev, &ret);
 	if (ret < 0) {
 		dev_err(ov2680->dev, "failed to read chip id\n");
 		return ret;
@@ -1170,10 +1163,6 @@ static int ov2680_probe(struct i2c_client *client)
 
 	ov2680->dev = &client->dev;
 	ov2680->sens = sens;
-
-	ov2680->regmap = devm_cci_regmap_init_i2c(client, 16);
-	if (IS_ERR(ov2680->regmap))
-		return PTR_ERR(ov2680->regmap);
 
 	ret = ov2680_parse_dt(ov2680);
 	if (ret < 0)
