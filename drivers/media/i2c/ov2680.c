@@ -134,8 +134,6 @@ struct ov2680_ctrls {
 };
 
 struct ov2680_mode {
-	struct v4l2_rect		crop;
-	struct v4l2_mbus_framefmt	fmt;
 	bool				binning;
 	u16				h_start;
 	u16				v_start;
@@ -295,30 +293,6 @@ static void ov2680_set_bayer_order(struct ov2680_dev *ov2680,
 	fmt->code = ov2680_hv_flip_bayer_order[hv_flip];
 }
 
-static struct v4l2_mbus_framefmt *
-__ov2680_get_pad_format(struct ov2680_dev *ov2680,
-			struct v4l2_subdev_state *state,
-			unsigned int pad,
-			enum v4l2_subdev_format_whence which)
-{
-	if (which == V4L2_SUBDEV_FORMAT_TRY)
-		return v4l2_subdev_state_get_format(state, pad);
-
-	return &ov2680->mode.fmt;
-}
-
-static struct v4l2_rect *
-__ov2680_get_pad_crop(struct ov2680_dev *ov2680,
-		      struct v4l2_subdev_state *state,
-		      unsigned int pad,
-		      enum v4l2_subdev_format_whence which)
-{
-	if (which == V4L2_SUBDEV_FORMAT_TRY)
-		return v4l2_subdev_state_get_crop(state, pad);
-
-	return &ov2680->mode.crop;
-}
-
 static void ov2680_fill_format(struct ov2680_dev *ov2680,
 			       struct v4l2_mbus_framefmt *fmt,
 			       unsigned int width, unsigned int height)
@@ -331,15 +305,18 @@ static void ov2680_fill_format(struct ov2680_dev *ov2680,
 	ov2680_set_bayer_order(ov2680, fmt);
 }
 
-static void ov2680_calc_mode(struct ov2680_dev *ov2680)
+static void ov2680_calc_mode(struct ov2680_dev *ov2680,
+			     struct v4l2_subdev_state *state)
 {
-	int width = ov2680->mode.fmt.width;
-	int height = ov2680->mode.fmt.height;
+	struct v4l2_mbus_framefmt *fmt = v4l2_subdev_state_get_format(state, 0);
+	struct v4l2_rect *crop = v4l2_subdev_state_get_crop(state, 0);
+	int width = fmt->width;
+	int height = fmt->height;
 	int orig_width = width;
 	int orig_height = height;
 
-	if (width  <= (ov2680->mode.crop.width / 2) &&
-	    height <= (ov2680->mode.crop.height / 2)) {
+	if (width  <= (crop->width / 2) &&
+	    height <= (crop->height / 2)) {
 		ov2680->mode.binning = true;
 		width *= 2;
 		height *= 2;
@@ -347,10 +324,8 @@ static void ov2680_calc_mode(struct ov2680_dev *ov2680)
 		ov2680->mode.binning = false;
 	}
 
-	ov2680->mode.h_start = (ov2680->mode.crop.left +
-				(ov2680->mode.crop.width - width) / 2) & ~1;
-	ov2680->mode.v_start = (ov2680->mode.crop.top +
-				(ov2680->mode.crop.height - height) / 2) & ~1;
+	ov2680->mode.h_start = (crop->left + (crop->width - width) / 2) & ~1;
+	ov2680->mode.v_start = (crop->top + (crop->height - height) / 2) & ~1;
 	ov2680->mode.h_end = min(ov2680->mode.h_start + width - 1,
 				 OV2680_NATIVE_WIDTH - 1);
 	ov2680->mode.v_end = min(ov2680->mode.v_start + height - 1,
@@ -359,13 +334,14 @@ static void ov2680_calc_mode(struct ov2680_dev *ov2680)
 	ov2680->mode.v_output_size = orig_height;
 }
 
-static int ov2680_set_mode(struct ov2680_dev *ov2680)
+static int ov2680_set_mode(struct ov2680_dev *ov2680,
+			   struct v4l2_subdev_state *state)
 {
 	struct regmap *regmap = ov2680->sens->regmap;
 	u8 sensor_ctrl_0a, inc, fmt1, fmt2;
 	int ret = 0;
 
-	ov2680_calc_mode(ov2680);
+	ov2680_calc_mode(ov2680, state);
 
 	if (ov2680->mode.binning) {
 		sensor_ctrl_0a = 0x23;
@@ -406,34 +382,20 @@ static int ov2680_set_mode(struct ov2680_dev *ov2680)
 
 static int ov2680_set_vflip(struct ov2680_dev *ov2680, s32 val)
 {
-	int ret;
-
 	if (v4l2_subdev_is_streaming(&ov2680->sens->sd))
 		return -EBUSY;
 
-	ret = cci_update_bits(ov2680->sens->regmap, OV2680_REG_FORMAT1,
-			      BIT(2), val ? BIT(2) : 0, NULL);
-	if (ret < 0)
-		return ret;
-
-	ov2680_set_bayer_order(ov2680, &ov2680->mode.fmt);
-	return 0;
+	return cci_update_bits(ov2680->sens->regmap, OV2680_REG_FORMAT1,
+			       BIT(2), val ? BIT(2) : 0, NULL);
 }
 
 static int ov2680_set_hflip(struct ov2680_dev *ov2680, s32 val)
 {
-	int ret;
-
 	if (v4l2_subdev_is_streaming(&ov2680->sens->sd))
 		return -EBUSY;
 
-	ret = cci_update_bits(ov2680->sens->regmap, OV2680_REG_FORMAT2,
-			      BIT(2), val ? BIT(2) : 0, NULL);
-	if (ret < 0)
-		return ret;
-
-	ov2680_set_bayer_order(ov2680, &ov2680->mode.fmt);
-	return 0;
+	return cci_update_bits(ov2680->sens->regmap, OV2680_REG_FORMAT2,
+			       BIT(2), val ? BIT(2) : 0, NULL);
 }
 
 static int ov2680_test_pattern_set(struct v4l2_sensor_data *sens, int value)
@@ -462,9 +424,10 @@ static int ov2680_exposure_set(struct v4l2_sensor_data *sens, u32 exp)
 	return cci_write(sens->regmap, OV2680_REG_EXPOSURE_PK, exp << 4, NULL);
 }
 
-static int ov2680_exposure_update_range(struct ov2680_dev *ov2680)
+static int ov2680_exposure_update_range(struct ov2680_dev *ov2680,
+					const struct v4l2_mbus_framefmt *fmt)
 {
-	int exp_max = ov2680->mode.fmt.height + ov2680->ctrls.vblank->val -
+	int exp_max = fmt->height + ov2680->ctrls.vblank->val -
 		      OV2680_INTEGRATION_TIME_MARGIN;
 
 	return __v4l2_ctrl_modify_range(ov2680->ctrls.exposure, 0, exp_max,
@@ -487,7 +450,7 @@ static int ov2680_enable_streams(struct v4l2_sensor_data *sens,
 	if (ret < 0)
 		return ret;
 
-	ret = ov2680_set_mode(ov2680);
+	ret = ov2680_set_mode(ov2680, state);
 	if (ret < 0)
 		return ret;
 
@@ -561,47 +524,29 @@ static int ov2680_get_frame_interval(struct v4l2_subdev *sd,
 }
 
 static int ov2680_enum_mbus_code(struct v4l2_subdev *sd,
-				 struct v4l2_subdev_state *sd_state,
+				 struct v4l2_subdev_state *state,
 				 struct v4l2_subdev_mbus_code_enum *code)
 {
-	struct ov2680_dev *ov2680 = to_ov2680_dev(sd);
+	struct v4l2_mbus_framefmt *fmt = v4l2_subdev_state_get_format(state, 0);
 
 	if (code->index != 0)
 		return -EINVAL;
 
-	code->code = ov2680->mode.fmt.code;
-
-	return 0;
-}
-
-static int ov2680_get_fmt(struct v4l2_subdev *sd,
-			  struct v4l2_subdev_state *sd_state,
-			  struct v4l2_subdev_format *format)
-{
-	struct ov2680_dev *ov2680 = to_ov2680_dev(sd);
-	struct v4l2_mbus_framefmt *fmt;
-
-	fmt = __ov2680_get_pad_format(ov2680, sd_state, format->pad,
-				      format->which);
-
-	format->format = *fmt;
+	code->code = fmt->code;
 
 	return 0;
 }
 
 static int ov2680_set_fmt(struct v4l2_subdev *sd,
 			  const struct v4l2_subdev_client_info *ci,
-			  struct v4l2_subdev_state *sd_state,
+			  struct v4l2_subdev_state *state,
 			  struct v4l2_subdev_format *format)
 {
+	struct v4l2_mbus_framefmt *fmt = v4l2_subdev_state_get_format(state, 0);
+	const struct v4l2_rect *crop = v4l2_subdev_state_get_crop(state, 0);
 	struct ov2680_dev *ov2680 = to_ov2680_dev(sd);
-	struct v4l2_mbus_framefmt *try_fmt;
-	const struct v4l2_rect *crop;
 	unsigned int width, height;
 	int def, max, ret = 0;
-
-	crop = __ov2680_get_pad_crop(ov2680, sd_state, format->pad,
-				     format->which);
 
 	/* Limit set_fmt max size to crop width / height */
 	width = clamp_val(ALIGN(format->format.width, 2),
@@ -612,15 +557,14 @@ static int ov2680_set_fmt(struct v4l2_subdev *sd,
 	ov2680_fill_format(ov2680, &format->format, width, height);
 
 	if (format->which == V4L2_SUBDEV_FORMAT_TRY) {
-		try_fmt = v4l2_subdev_state_get_format(sd_state, 0);
-		*try_fmt = format->format;
+		*fmt = format->format;
 		return 0;
 	}
 
 	if (v4l2_subdev_is_streaming(sd))
 		return -EBUSY;
 
-	ov2680->mode.fmt = format->format;
+	*fmt = format->format;
 
 	/* vblank range is height dependent adjust and reset to default */
 	max = OV2680_MAX_VBLANK - height;
@@ -635,7 +579,7 @@ static int ov2680_set_fmt(struct v4l2_subdev *sd,
 		return ret;
 
 	/* exposure range depends on vts which may have changed */
-	ret = ov2680_exposure_update_range(ov2680);
+	ret = ov2680_exposure_update_range(ov2680, fmt);
 	if (ret)
 		return ret;
 
@@ -649,12 +593,9 @@ static int ov2680_get_selection(struct v4l2_subdev *sd,
 				struct v4l2_subdev_state *state,
 				struct v4l2_subdev_selection *sel)
 {
-	struct ov2680_dev *ov2680 = to_ov2680_dev(sd);
-
 	switch (sel->target) {
 	case V4L2_SEL_TGT_CROP:
-		sel->r = *__ov2680_get_pad_crop(ov2680, state, sel->pad,
-						sel->which);
+		sel->r = *v4l2_subdev_state_get_crop(state, sel->pad);
 		break;
 	case V4L2_SEL_TGT_NATIVE_SIZE:
 	case V4L2_SEL_TGT_CROP_BOUNDS:
@@ -678,7 +619,6 @@ static int ov2680_set_selection(struct v4l2_subdev *sd,
 				struct v4l2_subdev_state *state,
 				struct v4l2_subdev_selection *sel)
 {
-	struct ov2680_dev *ov2680 = to_ov2680_dev(sd);
 	struct v4l2_mbus_framefmt *format;
 	struct v4l2_rect *crop;
 	struct v4l2_rect rect;
@@ -706,15 +646,14 @@ static int ov2680_set_selection(struct v4l2_subdev *sd,
 	rect.height = min_t(unsigned int, rect.height,
 			    OV2680_NATIVE_HEIGHT - rect.top);
 
-	crop = __ov2680_get_pad_crop(ov2680, state, sel->pad, sel->which);
+	crop = v4l2_subdev_state_get_crop(state, sel->pad);
 
 	if (rect.width != crop->width || rect.height != crop->height) {
 		/*
 		 * Reset the output image size if the crop rectangle size has
 		 * been modified.
 		 */
-		format = __ov2680_get_pad_format(ov2680, state, sel->pad,
-						 sel->which);
+		format = v4l2_subdev_state_get_format(state, sel->pad);
 		format->width = rect.width;
 		format->height = rect.height;
 	}
@@ -739,18 +678,15 @@ static int ov2680_init_state(struct v4l2_subdev *sd,
 }
 
 static int ov2680_enum_frame_size(struct v4l2_subdev *sd,
-				  struct v4l2_subdev_state *sd_state,
+				  struct v4l2_subdev_state *state,
 				  struct v4l2_subdev_frame_size_enum *fse)
 {
-	struct ov2680_dev *ov2680 = to_ov2680_dev(sd);
 	struct v4l2_rect *crop;
 
 	if (fse->index >= OV2680_FRAME_SIZES)
 		return -EINVAL;
 
-	crop = __ov2680_get_pad_crop(ov2680, sd_state, fse->pad, fse->which);
-	if (!crop)
-		return -EINVAL;
+	crop = v4l2_subdev_state_get_crop(state, fse->pad);
 
 	fse->min_width = crop->width / (fse->index + 1);
 	fse->min_height = crop->height / (fse->index + 1);
@@ -801,19 +737,22 @@ static int ov2680_enum_frame_interval(struct v4l2_subdev *sd,
 static int ov2680_s_ctrl(struct v4l2_ctrl *ctrl)
 {
 	struct v4l2_subdev *sd = ctrl_to_sd(ctrl);
+	struct v4l2_subdev_state *state =
+		v4l2_subdev_get_locked_active_state(sd);
+	struct v4l2_mbus_framefmt *fmt = v4l2_subdev_state_get_format(state, 0);
 	struct ov2680_dev *ov2680 = to_ov2680_dev(sd);
 	int ret;
 
 	/* Update exposure range on vblank changes */
 	if (ctrl->id == V4L2_CID_VBLANK) {
-		ret = ov2680_exposure_update_range(ov2680);
+		ret = ov2680_exposure_update_range(ov2680, fmt);
 		if (ret)
 			return ret;
 	}
 
 	/* Only apply changes to the controls if the device is powered up */
 	if (!pm_runtime_get_if_in_use(ov2680->dev)) {
-		ov2680_set_bayer_order(ov2680, &ov2680->mode.fmt);
+		ov2680_set_bayer_order(ov2680, fmt);
 		return 0;
 	}
 
@@ -826,16 +765,20 @@ static int ov2680_s_ctrl(struct v4l2_ctrl *ctrl)
 		break;
 	case V4L2_CID_VFLIP:
 		ret = ov2680_set_vflip(ov2680, ctrl->val);
+		if (!ret)
+			ov2680_set_bayer_order(ov2680, fmt);
 		break;
 	case V4L2_CID_HFLIP:
 		ret = ov2680_set_hflip(ov2680, ctrl->val);
+		if (!ret)
+			ov2680_set_bayer_order(ov2680, fmt);
 		break;
 	case V4L2_CID_TEST_PATTERN:
 		ret = ov2680_test_pattern_set(ov2680->sens, ctrl->val);
 		break;
 	case V4L2_CID_VBLANK:
 		ret = cci_write(ov2680->sens->regmap, OV2680_REG_TIMING_VTS,
-				ov2680->mode.fmt.height + ctrl->val, NULL);
+				fmt->height + ctrl->val, NULL);
 		break;
 	default:
 		ret = -EINVAL;
@@ -858,7 +801,7 @@ static const struct v4l2_subdev_pad_ops ov2680_pad_ops = {
 	.enum_mbus_code		= ov2680_enum_mbus_code,
 	.enum_frame_size	= ov2680_enum_frame_size,
 	.enum_frame_interval	= ov2680_enum_frame_interval,
-	.get_fmt		= ov2680_get_fmt,
+	.get_fmt		= v4l2_subdev_get_fmt,
 	.set_fmt		= ov2680_set_fmt,
 	.get_selection		= ov2680_get_selection,
 	.set_selection		= ov2680_set_selection,
@@ -876,16 +819,6 @@ static const struct v4l2_subdev_ops ov2680_subdev_ops = {
 static const struct v4l2_subdev_internal_ops ov2680_internal_ops = {
 	.init_state		= ov2680_init_state,
 };
-
-static int ov2680_mode_init(struct ov2680_dev *ov2680)
-{
-	/* set initial mode */
-	ov2680->mode.crop = ov2680_default_crop;
-	ov2680_fill_format(ov2680, &ov2680->mode.fmt,
-			   OV2680_DEFAULT_WIDTH, OV2680_DEFAULT_HEIGHT);
-
-	return 0;
-}
 
 static int ov2680_v4l2_register(struct ov2680_dev *ov2680)
 {
@@ -1112,10 +1045,6 @@ static int ov2680_probe(struct i2c_client *client)
 	ov2680->sens = sens;
 
 	ret = ov2680_parse_dt(ov2680);
-	if (ret < 0)
-		return ret;
-
-	ret = ov2680_mode_init(ov2680);
 	if (ret < 0)
 		return ret;
 
