@@ -136,7 +136,6 @@ struct ov2680_ctrls {
 struct ov2680_mode {
 	struct v4l2_rect		crop;
 	struct v4l2_mbus_framefmt	fmt;
-	struct v4l2_fract		frame_interval;
 	bool				binning;
 	u16				h_start;
 	u16				v_start;
@@ -555,16 +554,8 @@ static int ov2680_get_frame_interval(struct v4l2_subdev *sd,
 				     struct v4l2_subdev_state *sd_state,
 				     struct v4l2_subdev_frame_interval *fi)
 {
-	struct ov2680_dev *ov2680 = to_ov2680_dev(sd);
-
-	/*
-	 * FIXME: Implement support for V4L2_SUBDEV_FORMAT_TRY, using the V4L2
-	 * subdev active state API.
-	 */
-	if (fi->which != V4L2_SUBDEV_FORMAT_ACTIVE)
-		return -EINVAL;
-
-	fi->interval = ov2680->mode.frame_interval;
+	fi->interval.denominator = OV2680_FRAME_RATE;
+	fi->interval.numerator = 1;
 
 	return 0;
 }
@@ -797,13 +788,12 @@ static int ov2680_enum_frame_interval(struct v4l2_subdev *sd,
 			      struct v4l2_subdev_state *sd_state,
 			      struct v4l2_subdev_frame_interval_enum *fie)
 {
-	struct ov2680_dev *ov2680 = to_ov2680_dev(sd);
-
 	/* Only 1 framerate */
 	if (fie->index || !ov2680_valid_frame_size(sd, sd_state, fie))
 		return -EINVAL;
 
-	fie->interval = ov2680->mode.frame_interval;
+	fie->interval.denominator = OV2680_FRAME_RATE;
+	fie->interval.numerator = 1;
 
 	return 0;
 }
@@ -893,9 +883,6 @@ static int ov2680_mode_init(struct ov2680_dev *ov2680)
 	ov2680->mode.crop = ov2680_default_crop;
 	ov2680_fill_format(ov2680, &ov2680->mode.fmt,
 			   OV2680_DEFAULT_WIDTH, OV2680_DEFAULT_HEIGHT);
-
-	ov2680->mode.frame_interval.denominator = OV2680_FRAME_RATE;
-	ov2680->mode.frame_interval.numerator = 1;
 
 	return 0;
 }
