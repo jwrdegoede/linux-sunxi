@@ -267,40 +267,40 @@ static inline struct v4l2_subdev *ctrl_to_sd(struct v4l2_ctrl *ctrl)
 			     ctrls.handler)->sd;
 }
 
-static void ov2680_power_up(struct ov2680_dev *sensor)
+static void ov2680_power_up(struct ov2680_dev *ov2680)
 {
-	if (!sensor->pwdn_gpio)
+	if (!ov2680->pwdn_gpio)
 		return;
 
-	gpiod_set_value(sensor->pwdn_gpio, 0);
+	gpiod_set_value(ov2680->pwdn_gpio, 0);
 	usleep_range(5000, 10000);
 }
 
-static void ov2680_power_down(struct ov2680_dev *sensor)
+static void ov2680_power_down(struct ov2680_dev *ov2680)
 {
-	if (!sensor->pwdn_gpio)
+	if (!ov2680->pwdn_gpio)
 		return;
 
-	gpiod_set_value(sensor->pwdn_gpio, 1);
+	gpiod_set_value(ov2680->pwdn_gpio, 1);
 	usleep_range(5000, 10000);
 }
 
-static void ov2680_set_bayer_order(struct ov2680_dev *sensor,
+static void ov2680_set_bayer_order(struct ov2680_dev *ov2680,
 				   struct v4l2_mbus_framefmt *fmt)
 {
 	int hv_flip = 0;
 
-	if (sensor->ctrls.vflip && sensor->ctrls.vflip->val)
+	if (ov2680->ctrls.vflip && ov2680->ctrls.vflip->val)
 		hv_flip += 1;
 
-	if (sensor->ctrls.hflip && sensor->ctrls.hflip->val)
+	if (ov2680->ctrls.hflip && ov2680->ctrls.hflip->val)
 		hv_flip += 2;
 
 	fmt->code = ov2680_hv_flip_bayer_order[hv_flip];
 }
 
 static struct v4l2_mbus_framefmt *
-__ov2680_get_pad_format(struct ov2680_dev *sensor,
+__ov2680_get_pad_format(struct ov2680_dev *ov2680,
 			struct v4l2_subdev_state *state,
 			unsigned int pad,
 			enum v4l2_subdev_format_whence which)
@@ -308,11 +308,11 @@ __ov2680_get_pad_format(struct ov2680_dev *sensor,
 	if (which == V4L2_SUBDEV_FORMAT_TRY)
 		return v4l2_subdev_state_get_format(state, pad);
 
-	return &sensor->mode.fmt;
+	return &ov2680->mode.fmt;
 }
 
 static struct v4l2_rect *
-__ov2680_get_pad_crop(struct ov2680_dev *sensor,
+__ov2680_get_pad_crop(struct ov2680_dev *ov2680,
 		      struct v4l2_subdev_state *state,
 		      unsigned int pad,
 		      enum v4l2_subdev_format_whence which)
@@ -320,10 +320,10 @@ __ov2680_get_pad_crop(struct ov2680_dev *sensor,
 	if (which == V4L2_SUBDEV_FORMAT_TRY)
 		return v4l2_subdev_state_get_crop(state, pad);
 
-	return &sensor->mode.crop;
+	return &ov2680->mode.crop;
 }
 
-static void ov2680_fill_format(struct ov2680_dev *sensor,
+static void ov2680_fill_format(struct ov2680_dev *ov2680,
 			       struct v4l2_mbus_framefmt *fmt,
 			       unsigned int width, unsigned int height)
 {
@@ -332,43 +332,43 @@ static void ov2680_fill_format(struct ov2680_dev *sensor,
 	fmt->height = height;
 	fmt->field = V4L2_FIELD_NONE;
 	fmt->colorspace = V4L2_COLORSPACE_SRGB;
-	ov2680_set_bayer_order(sensor, fmt);
+	ov2680_set_bayer_order(ov2680, fmt);
 }
 
-static void ov2680_calc_mode(struct ov2680_dev *sensor)
+static void ov2680_calc_mode(struct ov2680_dev *ov2680)
 {
-	int width = sensor->mode.fmt.width;
-	int height = sensor->mode.fmt.height;
+	int width = ov2680->mode.fmt.width;
+	int height = ov2680->mode.fmt.height;
 	int orig_width = width;
 	int orig_height = height;
 
-	if (width  <= (sensor->mode.crop.width / 2) &&
-	    height <= (sensor->mode.crop.height / 2)) {
-		sensor->mode.binning = true;
+	if (width  <= (ov2680->mode.crop.width / 2) &&
+	    height <= (ov2680->mode.crop.height / 2)) {
+		ov2680->mode.binning = true;
 		width *= 2;
 		height *= 2;
 	} else {
-		sensor->mode.binning = false;
+		ov2680->mode.binning = false;
 	}
 
-	sensor->mode.h_start = (sensor->mode.crop.left +
-				(sensor->mode.crop.width - width) / 2) & ~1;
-	sensor->mode.v_start = (sensor->mode.crop.top +
-				(sensor->mode.crop.height - height) / 2) & ~1;
-	sensor->mode.h_end =
-		min(sensor->mode.h_start + width - 1, OV2680_NATIVE_WIDTH - 1);
-	sensor->mode.v_end =
-		min(sensor->mode.v_start + height - 1, OV2680_NATIVE_HEIGHT - 1);
-	sensor->mode.h_output_size = orig_width;
-	sensor->mode.v_output_size = orig_height;
+	ov2680->mode.h_start = (ov2680->mode.crop.left +
+				(ov2680->mode.crop.width - width) / 2) & ~1;
+	ov2680->mode.v_start = (ov2680->mode.crop.top +
+				(ov2680->mode.crop.height - height) / 2) & ~1;
+	ov2680->mode.h_end = min(ov2680->mode.h_start + width - 1,
+				 OV2680_NATIVE_WIDTH - 1);
+	ov2680->mode.v_end = min(ov2680->mode.v_start + height - 1,
+				 OV2680_NATIVE_HEIGHT - 1);
+	ov2680->mode.h_output_size = orig_width;
+	ov2680->mode.v_output_size = orig_height;
 }
 
-static int ov2680_set_mode(struct ov2680_dev *sensor)
+static int ov2680_set_mode(struct ov2680_dev *ov2680)
 {
 	u8 sensor_ctrl_0a, inc, fmt1, fmt2;
 	int ret = 0;
 
-	if (sensor->mode.binning) {
+	if (ov2680->mode.binning) {
 		sensor_ctrl_0a = 0x23;
 		inc = 0x31;
 		fmt1 = 0xc2;
@@ -380,179 +380,179 @@ static int ov2680_set_mode(struct ov2680_dev *sensor)
 		fmt2 = 0x00;
 	}
 
-	cci_write(sensor->regmap, OV2680_REG_SENSOR_CTRL_0A,
+	cci_write(ov2680->regmap, OV2680_REG_SENSOR_CTRL_0A,
 		  sensor_ctrl_0a, &ret);
-	cci_write(sensor->regmap, OV2680_REG_HORIZONTAL_START,
-		  sensor->mode.h_start, &ret);
-	cci_write(sensor->regmap, OV2680_REG_VERTICAL_START,
-		  sensor->mode.v_start, &ret);
-	cci_write(sensor->regmap, OV2680_REG_HORIZONTAL_END,
-		  sensor->mode.h_end, &ret);
-	cci_write(sensor->regmap, OV2680_REG_VERTICAL_END,
-		  sensor->mode.v_end, &ret);
-	cci_write(sensor->regmap, OV2680_REG_HORIZONTAL_OUTPUT_SIZE,
-		  sensor->mode.h_output_size, &ret);
-	cci_write(sensor->regmap, OV2680_REG_VERTICAL_OUTPUT_SIZE,
-		  sensor->mode.v_output_size, &ret);
-	cci_write(sensor->regmap, OV2680_REG_TIMING_HTS,
+	cci_write(ov2680->regmap, OV2680_REG_HORIZONTAL_START,
+		  ov2680->mode.h_start, &ret);
+	cci_write(ov2680->regmap, OV2680_REG_VERTICAL_START,
+		  ov2680->mode.v_start, &ret);
+	cci_write(ov2680->regmap, OV2680_REG_HORIZONTAL_END,
+		  ov2680->mode.h_end, &ret);
+	cci_write(ov2680->regmap, OV2680_REG_VERTICAL_END,
+		  ov2680->mode.v_end, &ret);
+	cci_write(ov2680->regmap, OV2680_REG_HORIZONTAL_OUTPUT_SIZE,
+		  ov2680->mode.h_output_size, &ret);
+	cci_write(ov2680->regmap, OV2680_REG_VERTICAL_OUTPUT_SIZE,
+		  ov2680->mode.v_output_size, &ret);
+	cci_write(ov2680->regmap, OV2680_REG_TIMING_HTS,
 		  OV2680_PIXELS_PER_LINE, &ret);
 	/* VTS gets set by the vblank ctrl */
-	cci_write(sensor->regmap, OV2680_REG_ISP_X_WIN, 0, &ret);
-	cci_write(sensor->regmap, OV2680_REG_ISP_Y_WIN, 0, &ret);
-	cci_write(sensor->regmap, OV2680_REG_X_INC, inc, &ret);
-	cci_write(sensor->regmap, OV2680_REG_Y_INC, inc, &ret);
-	cci_write(sensor->regmap, OV2680_REG_X_WIN,
-		  sensor->mode.h_output_size, &ret);
-	cci_write(sensor->regmap, OV2680_REG_Y_WIN,
-		  sensor->mode.v_output_size, &ret);
-	cci_write(sensor->regmap, OV2680_REG_FORMAT1, fmt1, &ret);
-	cci_write(sensor->regmap, OV2680_REG_FORMAT2, fmt2, &ret);
+	cci_write(ov2680->regmap, OV2680_REG_ISP_X_WIN, 0, &ret);
+	cci_write(ov2680->regmap, OV2680_REG_ISP_Y_WIN, 0, &ret);
+	cci_write(ov2680->regmap, OV2680_REG_X_INC, inc, &ret);
+	cci_write(ov2680->regmap, OV2680_REG_Y_INC, inc, &ret);
+	cci_write(ov2680->regmap, OV2680_REG_X_WIN,
+		  ov2680->mode.h_output_size, &ret);
+	cci_write(ov2680->regmap, OV2680_REG_Y_WIN,
+		  ov2680->mode.v_output_size, &ret);
+	cci_write(ov2680->regmap, OV2680_REG_FORMAT1, fmt1, &ret);
+	cci_write(ov2680->regmap, OV2680_REG_FORMAT2, fmt2, &ret);
 
 	return ret;
 }
 
-static int ov2680_set_vflip(struct ov2680_dev *sensor, s32 val)
+static int ov2680_set_vflip(struct ov2680_dev *ov2680, s32 val)
 {
 	int ret;
 
-	if (v4l2_subdev_is_streaming(&sensor->sd))
+	if (v4l2_subdev_is_streaming(&ov2680->sd))
 		return -EBUSY;
 
-	ret = cci_update_bits(sensor->regmap, OV2680_REG_FORMAT1,
+	ret = cci_update_bits(ov2680->regmap, OV2680_REG_FORMAT1,
 			      BIT(2), val ? BIT(2) : 0, NULL);
 	if (ret < 0)
 		return ret;
 
-	ov2680_set_bayer_order(sensor, &sensor->mode.fmt);
+	ov2680_set_bayer_order(ov2680, &ov2680->mode.fmt);
 	return 0;
 }
 
-static int ov2680_set_hflip(struct ov2680_dev *sensor, s32 val)
+static int ov2680_set_hflip(struct ov2680_dev *ov2680, s32 val)
 {
 	int ret;
 
-	if (v4l2_subdev_is_streaming(&sensor->sd))
+	if (v4l2_subdev_is_streaming(&ov2680->sd))
 		return -EBUSY;
 
-	ret = cci_update_bits(sensor->regmap, OV2680_REG_FORMAT2,
+	ret = cci_update_bits(ov2680->regmap, OV2680_REG_FORMAT2,
 			      BIT(2), val ? BIT(2) : 0, NULL);
 	if (ret < 0)
 		return ret;
 
-	ov2680_set_bayer_order(sensor, &sensor->mode.fmt);
+	ov2680_set_bayer_order(ov2680, &ov2680->mode.fmt);
 	return 0;
 }
 
-static int ov2680_test_pattern_set(struct ov2680_dev *sensor, int value)
+static int ov2680_test_pattern_set(struct ov2680_dev *ov2680, int value)
 {
 	int ret = 0;
 
 	if (!value)
-		return cci_update_bits(sensor->regmap, OV2680_REG_ISP_CTRL00,
+		return cci_update_bits(ov2680->regmap, OV2680_REG_ISP_CTRL00,
 				       BIT(7), 0, NULL);
 
-	cci_update_bits(sensor->regmap, OV2680_REG_ISP_CTRL00,
+	cci_update_bits(ov2680->regmap, OV2680_REG_ISP_CTRL00,
 			0x03, value - 1, &ret);
-	cci_update_bits(sensor->regmap, OV2680_REG_ISP_CTRL00,
+	cci_update_bits(ov2680->regmap, OV2680_REG_ISP_CTRL00,
 			BIT(7), BIT(7), &ret);
 
 	return ret;
 }
 
-static int ov2680_gain_set(struct ov2680_dev *sensor, u32 gain)
+static int ov2680_gain_set(struct ov2680_dev *ov2680, u32 gain)
 {
-	return cci_write(sensor->regmap, OV2680_REG_GAIN_PK, gain, NULL);
+	return cci_write(ov2680->regmap, OV2680_REG_GAIN_PK, gain, NULL);
 }
 
-static int ov2680_exposure_set(struct ov2680_dev *sensor, u32 exp)
+static int ov2680_exposure_set(struct ov2680_dev *ov2680, u32 exp)
 {
-	return cci_write(sensor->regmap, OV2680_REG_EXPOSURE_PK, exp << 4,
+	return cci_write(ov2680->regmap, OV2680_REG_EXPOSURE_PK, exp << 4,
 			 NULL);
 }
 
-static int ov2680_exposure_update_range(struct ov2680_dev *sensor)
+static int ov2680_exposure_update_range(struct ov2680_dev *ov2680)
 {
-	int exp_max = sensor->mode.fmt.height + sensor->ctrls.vblank->val -
+	int exp_max = ov2680->mode.fmt.height + ov2680->ctrls.vblank->val -
 		      OV2680_INTEGRATION_TIME_MARGIN;
 
-	return __v4l2_ctrl_modify_range(sensor->ctrls.exposure, 0, exp_max,
+	return __v4l2_ctrl_modify_range(ov2680->ctrls.exposure, 0, exp_max,
 					1, exp_max);
 }
 
-static int ov2680_stream_enable(struct ov2680_dev *sensor)
+static int ov2680_stream_enable(struct ov2680_dev *ov2680)
 {
 	int ret;
 
-	ret = cci_write(sensor->regmap, OV2680_REG_PLL_MULTIPLIER,
-			sensor->pll_mult, NULL);
+	ret = cci_write(ov2680->regmap, OV2680_REG_PLL_MULTIPLIER,
+			ov2680->pll_mult, NULL);
 	if (ret < 0)
 		return ret;
 
-	ret = regmap_multi_reg_write(sensor->regmap,
+	ret = regmap_multi_reg_write(ov2680->regmap,
 				     ov2680_global_setting,
 				     ARRAY_SIZE(ov2680_global_setting));
 	if (ret < 0)
 		return ret;
 
-	ret = ov2680_set_mode(sensor);
+	ret = ov2680_set_mode(ov2680);
 	if (ret < 0)
 		return ret;
 
 	/* Restore value of all ctrls */
-	ret = __v4l2_ctrl_handler_setup(&sensor->ctrls.handler);
+	ret = __v4l2_ctrl_handler_setup(&ov2680->ctrls.handler);
 	if (ret < 0)
 		return ret;
 
-	return cci_write(sensor->regmap, OV2680_REG_STREAM_CTRL, 1, NULL);
+	return cci_write(ov2680->regmap, OV2680_REG_STREAM_CTRL, 1, NULL);
 }
 
-static int ov2680_stream_disable(struct ov2680_dev *sensor)
+static int ov2680_stream_disable(struct ov2680_dev *ov2680)
 {
-	return cci_write(sensor->regmap, OV2680_REG_STREAM_CTRL, 0, NULL);
+	return cci_write(ov2680->regmap, OV2680_REG_STREAM_CTRL, 0, NULL);
 }
 
 static int ov2680_power_off(struct device *dev)
 {
-	struct ov2680_dev *sensor = to_ov2680_dev(dev_get_drvdata(dev));
+	struct ov2680_dev *ov2680 = to_ov2680_dev(dev_get_drvdata(dev));
 
-	clk_disable_unprepare(sensor->xvclk);
-	ov2680_power_down(sensor);
-	regulator_bulk_disable(OV2680_NUM_SUPPLIES, sensor->supplies);
+	clk_disable_unprepare(ov2680->xvclk);
+	ov2680_power_down(ov2680);
+	regulator_bulk_disable(OV2680_NUM_SUPPLIES, ov2680->supplies);
 	return 0;
 }
 
 static int ov2680_power_on(struct device *dev)
 {
-	struct ov2680_dev *sensor = to_ov2680_dev(dev_get_drvdata(dev));
+	struct ov2680_dev *ov2680 = to_ov2680_dev(dev_get_drvdata(dev));
 	int ret;
 
-	ret = regulator_bulk_enable(OV2680_NUM_SUPPLIES, sensor->supplies);
+	ret = regulator_bulk_enable(OV2680_NUM_SUPPLIES, ov2680->supplies);
 	if (ret < 0) {
-		dev_err(sensor->dev, "failed to enable regulators: %d\n", ret);
+		dev_err(ov2680->dev, "failed to enable regulators: %d\n", ret);
 		return ret;
 	}
 
-	if (!sensor->pwdn_gpio) {
-		ret = cci_write(sensor->regmap, OV2680_REG_SOFT_RESET, 0x01,
+	if (!ov2680->pwdn_gpio) {
+		ret = cci_write(ov2680->regmap, OV2680_REG_SOFT_RESET, 0x01,
 				NULL);
 		if (ret != 0) {
-			dev_err(sensor->dev, "sensor soft reset failed\n");
+			dev_err(ov2680->dev, "sensor soft reset failed\n");
 			goto err_disable_regulators;
 		}
 		usleep_range(1000, 2000);
 	} else {
-		ov2680_power_down(sensor);
-		ov2680_power_up(sensor);
+		ov2680_power_down(ov2680);
+		ov2680_power_up(ov2680);
 	}
 
-	ret = clk_prepare_enable(sensor->xvclk);
+	ret = clk_prepare_enable(ov2680->xvclk);
 	if (ret < 0)
 		goto err_disable_regulators;
 
 	return 0;
 
 err_disable_regulators:
-	regulator_bulk_disable(OV2680_NUM_SUPPLIES, sensor->supplies);
+	regulator_bulk_disable(OV2680_NUM_SUPPLIES, ov2680->supplies);
 	return ret;
 }
 
@@ -560,7 +560,7 @@ static int ov2680_get_frame_interval(struct v4l2_subdev *sd,
 				     struct v4l2_subdev_state *sd_state,
 				     struct v4l2_subdev_frame_interval *fi)
 {
-	struct ov2680_dev *sensor = to_ov2680_dev(sd);
+	struct ov2680_dev *ov2680 = to_ov2680_dev(sd);
 
 	/*
 	 * FIXME: Implement support for V4L2_SUBDEV_FORMAT_TRY, using the V4L2
@@ -569,37 +569,37 @@ static int ov2680_get_frame_interval(struct v4l2_subdev *sd,
 	if (fi->which != V4L2_SUBDEV_FORMAT_ACTIVE)
 		return -EINVAL;
 
-	mutex_lock(&sensor->lock);
-	fi->interval = sensor->mode.frame_interval;
-	mutex_unlock(&sensor->lock);
+	mutex_lock(&ov2680->lock);
+	fi->interval = ov2680->mode.frame_interval;
+	mutex_unlock(&ov2680->lock);
 
 	return 0;
 }
 
 static int ov2680_s_stream(struct v4l2_subdev *sd, int enable)
 {
-	struct ov2680_dev *sensor = to_ov2680_dev(sd);
+	struct ov2680_dev *ov2680 = to_ov2680_dev(sd);
 	int ret = 0;
 
-	mutex_lock(&sensor->lock);
+	mutex_lock(&ov2680->lock);
 
 	if (enable) {
-		ret = pm_runtime_resume_and_get(sensor->sd.dev);
+		ret = pm_runtime_resume_and_get(ov2680->sd.dev);
 		if (ret < 0)
 			goto unlock;
 
-		ret = ov2680_stream_enable(sensor);
+		ret = ov2680_stream_enable(ov2680);
 		if (ret < 0) {
-			pm_runtime_put(sensor->sd.dev);
+			pm_runtime_put(ov2680->sd.dev);
 			goto unlock;
 		}
 	} else {
-		ret = ov2680_stream_disable(sensor);
-		pm_runtime_put(sensor->sd.dev);
+		ret = ov2680_stream_disable(ov2680);
+		pm_runtime_put(ov2680->sd.dev);
 	}
 
 unlock:
-	mutex_unlock(&sensor->lock);
+	mutex_unlock(&ov2680->lock);
 
 	return ret;
 }
@@ -608,12 +608,12 @@ static int ov2680_enum_mbus_code(struct v4l2_subdev *sd,
 				 struct v4l2_subdev_state *sd_state,
 				 struct v4l2_subdev_mbus_code_enum *code)
 {
-	struct ov2680_dev *sensor = to_ov2680_dev(sd);
+	struct ov2680_dev *ov2680 = to_ov2680_dev(sd);
 
 	if (code->index != 0)
 		return -EINVAL;
 
-	code->code = sensor->mode.fmt.code;
+	code->code = ov2680->mode.fmt.code;
 
 	return 0;
 }
@@ -622,15 +622,15 @@ static int ov2680_get_fmt(struct v4l2_subdev *sd,
 			  struct v4l2_subdev_state *sd_state,
 			  struct v4l2_subdev_format *format)
 {
-	struct ov2680_dev *sensor = to_ov2680_dev(sd);
+	struct ov2680_dev *ov2680 = to_ov2680_dev(sd);
 	struct v4l2_mbus_framefmt *fmt;
 
-	fmt = __ov2680_get_pad_format(sensor, sd_state, format->pad,
+	fmt = __ov2680_get_pad_format(ov2680, sd_state, format->pad,
 				      format->which);
 
-	mutex_lock(&sensor->lock);
+	mutex_lock(&ov2680->lock);
 	format->format = *fmt;
-	mutex_unlock(&sensor->lock);
+	mutex_unlock(&ov2680->lock);
 
 	return 0;
 }
@@ -640,13 +640,13 @@ static int ov2680_set_fmt(struct v4l2_subdev *sd,
 			  struct v4l2_subdev_state *sd_state,
 			  struct v4l2_subdev_format *format)
 {
-	struct ov2680_dev *sensor = to_ov2680_dev(sd);
+	struct ov2680_dev *ov2680 = to_ov2680_dev(sd);
 	struct v4l2_mbus_framefmt *try_fmt;
 	const struct v4l2_rect *crop;
 	unsigned int width, height;
 	int def, max, ret = 0;
 
-	crop = __ov2680_get_pad_crop(sensor, sd_state, format->pad,
+	crop = __ov2680_get_pad_crop(ov2680, sd_state, format->pad,
 				     format->which);
 
 	/* Limit set_fmt max size to crop width / height */
@@ -655,7 +655,7 @@ static int ov2680_set_fmt(struct v4l2_subdev *sd,
 	height = clamp_val(ALIGN(format->format.height, 2),
 			   OV2680_MIN_CROP_HEIGHT, crop->height);
 
-	ov2680_fill_format(sensor, &format->format, width, height);
+	ov2680_fill_format(ov2680, &format->format, width, height);
 
 	if (format->which == V4L2_SUBDEV_FORMAT_TRY) {
 		try_fmt = v4l2_subdev_state_get_format(sd_state, 0);
@@ -666,34 +666,34 @@ static int ov2680_set_fmt(struct v4l2_subdev *sd,
 	if (v4l2_subdev_is_streaming(sd))
 		return -EBUSY;
 
-	mutex_lock(&sensor->lock);
+	mutex_lock(&ov2680->lock);
 
-	sensor->mode.fmt = format->format;
-	ov2680_calc_mode(sensor);
+	ov2680->mode.fmt = format->format;
+	ov2680_calc_mode(ov2680);
 
 	/* vblank range is height dependent adjust and reset to default */
 	max = OV2680_MAX_VBLANK - height;
 	def = OV2680_LINES_PER_FRAME_30FPS - height;
-	ret = __v4l2_ctrl_modify_range(sensor->ctrls.vblank, OV2680_MIN_VBLANK,
+	ret = __v4l2_ctrl_modify_range(ov2680->ctrls.vblank, OV2680_MIN_VBLANK,
 				       max, 1, def);
 	if (ret)
 		goto unlock;
 
-	ret = __v4l2_ctrl_s_ctrl(sensor->ctrls.vblank, def);
+	ret = __v4l2_ctrl_s_ctrl(ov2680->ctrls.vblank, def);
 	if (ret)
 		goto unlock;
 
 	/* exposure range depends on vts which may have changed */
-	ret = ov2680_exposure_update_range(sensor);
+	ret = ov2680_exposure_update_range(ov2680);
 	if (ret)
 		goto unlock;
 
 	/* adjust hblank value for new width */
 	def = OV2680_PIXELS_PER_LINE - width;
-	ret = __v4l2_ctrl_modify_range(sensor->ctrls.hblank, def, def, 1, def);
+	ret = __v4l2_ctrl_modify_range(ov2680->ctrls.hblank, def, def, 1, def);
 
 unlock:
-	mutex_unlock(&sensor->lock);
+	mutex_unlock(&ov2680->lock);
 
 	return ret;
 }
@@ -703,14 +703,14 @@ static int ov2680_get_selection(struct v4l2_subdev *sd,
 				struct v4l2_subdev_state *state,
 				struct v4l2_subdev_selection *sel)
 {
-	struct ov2680_dev *sensor = to_ov2680_dev(sd);
+	struct ov2680_dev *ov2680 = to_ov2680_dev(sd);
 
 	switch (sel->target) {
 	case V4L2_SEL_TGT_CROP:
-		mutex_lock(&sensor->lock);
-		sel->r = *__ov2680_get_pad_crop(sensor, state, sel->pad,
+		mutex_lock(&ov2680->lock);
+		sel->r = *__ov2680_get_pad_crop(ov2680, state, sel->pad,
 						sel->which);
-		mutex_unlock(&sensor->lock);
+		mutex_unlock(&ov2680->lock);
 		break;
 	case V4L2_SEL_TGT_NATIVE_SIZE:
 	case V4L2_SEL_TGT_CROP_BOUNDS:
@@ -734,7 +734,7 @@ static int ov2680_set_selection(struct v4l2_subdev *sd,
 				struct v4l2_subdev_state *state,
 				struct v4l2_subdev_selection *sel)
 {
-	struct ov2680_dev *sensor = to_ov2680_dev(sd);
+	struct ov2680_dev *ov2680 = to_ov2680_dev(sd);
 	struct v4l2_mbus_framefmt *format;
 	struct v4l2_rect *crop;
 	struct v4l2_rect rect;
@@ -762,22 +762,22 @@ static int ov2680_set_selection(struct v4l2_subdev *sd,
 	rect.height = min_t(unsigned int, rect.height,
 			    OV2680_NATIVE_HEIGHT - rect.top);
 
-	crop = __ov2680_get_pad_crop(sensor, state, sel->pad, sel->which);
+	crop = __ov2680_get_pad_crop(ov2680, state, sel->pad, sel->which);
 
-	mutex_lock(&sensor->lock);
+	mutex_lock(&ov2680->lock);
 	if (rect.width != crop->width || rect.height != crop->height) {
 		/*
 		 * Reset the output image size if the crop rectangle size has
 		 * been modified.
 		 */
-		format = __ov2680_get_pad_format(sensor, state, sel->pad,
+		format = __ov2680_get_pad_format(ov2680, state, sel->pad,
 						 sel->which);
 		format->width = rect.width;
 		format->height = rect.height;
 	}
 
 	*crop = rect;
-	mutex_unlock(&sensor->lock);
+	mutex_unlock(&ov2680->lock);
 
 	sel->r = rect;
 
@@ -787,11 +787,11 @@ static int ov2680_set_selection(struct v4l2_subdev *sd,
 static int ov2680_init_state(struct v4l2_subdev *sd,
 			     struct v4l2_subdev_state *sd_state)
 {
-	struct ov2680_dev *sensor = to_ov2680_dev(sd);
+	struct ov2680_dev *ov2680 = to_ov2680_dev(sd);
 
 	*v4l2_subdev_state_get_crop(sd_state, 0) = ov2680_default_crop;
 
-	ov2680_fill_format(sensor, v4l2_subdev_state_get_format(sd_state, 0),
+	ov2680_fill_format(ov2680, v4l2_subdev_state_get_format(sd_state, 0),
 			   OV2680_DEFAULT_WIDTH, OV2680_DEFAULT_HEIGHT);
 	return 0;
 }
@@ -800,13 +800,13 @@ static int ov2680_enum_frame_size(struct v4l2_subdev *sd,
 				  struct v4l2_subdev_state *sd_state,
 				  struct v4l2_subdev_frame_size_enum *fse)
 {
-	struct ov2680_dev *sensor = to_ov2680_dev(sd);
+	struct ov2680_dev *ov2680 = to_ov2680_dev(sd);
 	struct v4l2_rect *crop;
 
 	if (fse->index >= OV2680_FRAME_SIZES)
 		return -EINVAL;
 
-	crop = __ov2680_get_pad_crop(sensor, sd_state, fse->pad, fse->which);
+	crop = __ov2680_get_pad_crop(ov2680, sd_state, fse->pad, fse->which);
 	if (!crop)
 		return -EINVAL;
 
@@ -846,13 +846,13 @@ static int ov2680_enum_frame_interval(struct v4l2_subdev *sd,
 			      struct v4l2_subdev_state *sd_state,
 			      struct v4l2_subdev_frame_interval_enum *fie)
 {
-	struct ov2680_dev *sensor = to_ov2680_dev(sd);
+	struct ov2680_dev *ov2680 = to_ov2680_dev(sd);
 
 	/* Only 1 framerate */
 	if (fie->index || !ov2680_valid_frame_size(sd, sd_state, fie))
 		return -EINVAL;
 
-	fie->interval = sensor->mode.frame_interval;
+	fie->interval = ov2680->mode.frame_interval;
 
 	return 0;
 }
@@ -860,48 +860,48 @@ static int ov2680_enum_frame_interval(struct v4l2_subdev *sd,
 static int ov2680_s_ctrl(struct v4l2_ctrl *ctrl)
 {
 	struct v4l2_subdev *sd = ctrl_to_sd(ctrl);
-	struct ov2680_dev *sensor = to_ov2680_dev(sd);
+	struct ov2680_dev *ov2680 = to_ov2680_dev(sd);
 	int ret;
 
 	/* Update exposure range on vblank changes */
 	if (ctrl->id == V4L2_CID_VBLANK) {
-		ret = ov2680_exposure_update_range(sensor);
+		ret = ov2680_exposure_update_range(ov2680);
 		if (ret)
 			return ret;
 	}
 
 	/* Only apply changes to the controls if the device is powered up */
-	if (!pm_runtime_get_if_in_use(sensor->sd.dev)) {
-		ov2680_set_bayer_order(sensor, &sensor->mode.fmt);
+	if (!pm_runtime_get_if_in_use(ov2680->sd.dev)) {
+		ov2680_set_bayer_order(ov2680, &ov2680->mode.fmt);
 		return 0;
 	}
 
 	switch (ctrl->id) {
 	case V4L2_CID_ANALOGUE_GAIN:
-		ret = ov2680_gain_set(sensor, ctrl->val);
+		ret = ov2680_gain_set(ov2680, ctrl->val);
 		break;
 	case V4L2_CID_EXPOSURE:
-		ret = ov2680_exposure_set(sensor, ctrl->val);
+		ret = ov2680_exposure_set(ov2680, ctrl->val);
 		break;
 	case V4L2_CID_VFLIP:
-		ret = ov2680_set_vflip(sensor, ctrl->val);
+		ret = ov2680_set_vflip(ov2680, ctrl->val);
 		break;
 	case V4L2_CID_HFLIP:
-		ret = ov2680_set_hflip(sensor, ctrl->val);
+		ret = ov2680_set_hflip(ov2680, ctrl->val);
 		break;
 	case V4L2_CID_TEST_PATTERN:
-		ret = ov2680_test_pattern_set(sensor, ctrl->val);
+		ret = ov2680_test_pattern_set(ov2680, ctrl->val);
 		break;
 	case V4L2_CID_VBLANK:
-		ret = cci_write(sensor->regmap, OV2680_REG_TIMING_VTS,
-				sensor->mode.fmt.height + ctrl->val, NULL);
+		ret = cci_write(ov2680->regmap, OV2680_REG_TIMING_VTS,
+				ov2680->mode.fmt.height + ctrl->val, NULL);
 		break;
 	default:
 		ret = -EINVAL;
 		break;
 	}
 
-	pm_runtime_put(sensor->sd.dev);
+	pm_runtime_put(ov2680->sd.dev);
 	return ret;
 }
 
@@ -934,45 +934,45 @@ static const struct v4l2_subdev_internal_ops ov2680_internal_ops = {
 	.init_state		= ov2680_init_state,
 };
 
-static int ov2680_mode_init(struct ov2680_dev *sensor)
+static int ov2680_mode_init(struct ov2680_dev *ov2680)
 {
 	/* set initial mode */
-	sensor->mode.crop = ov2680_default_crop;
-	ov2680_fill_format(sensor, &sensor->mode.fmt,
+	ov2680->mode.crop = ov2680_default_crop;
+	ov2680_fill_format(ov2680, &ov2680->mode.fmt,
 			   OV2680_DEFAULT_WIDTH, OV2680_DEFAULT_HEIGHT);
-	ov2680_calc_mode(sensor);
+	ov2680_calc_mode(ov2680);
 
-	sensor->mode.frame_interval.denominator = OV2680_FRAME_RATE;
-	sensor->mode.frame_interval.numerator = 1;
+	ov2680->mode.frame_interval.denominator = OV2680_FRAME_RATE;
+	ov2680->mode.frame_interval.numerator = 1;
 
 	return 0;
 }
 
-static int ov2680_v4l2_register(struct ov2680_dev *sensor)
+static int ov2680_v4l2_register(struct ov2680_dev *ov2680)
 {
-	struct i2c_client *client = to_i2c_client(sensor->dev);
+	struct i2c_client *client = to_i2c_client(ov2680->dev);
 	const struct v4l2_ctrl_ops *ops = &ov2680_ctrl_ops;
-	struct ov2680_ctrls *ctrls = &sensor->ctrls;
+	struct ov2680_ctrls *ctrls = &ov2680->ctrls;
 	struct v4l2_ctrl_handler *hdl = &ctrls->handler;
 	struct v4l2_fwnode_device_properties props;
 	int def, max, ret = 0;
 
-	v4l2_i2c_subdev_init(&sensor->sd, client, &ov2680_subdev_ops);
-	sensor->sd.internal_ops = &ov2680_internal_ops;
+	v4l2_i2c_subdev_init(&ov2680->sd, client, &ov2680_subdev_ops);
+	ov2680->sd.internal_ops = &ov2680_internal_ops;
 
-	sensor->sd.flags = V4L2_SUBDEV_FL_HAS_DEVNODE;
-	sensor->pad.flags = MEDIA_PAD_FL_SOURCE;
-	sensor->sd.entity.function = MEDIA_ENT_F_CAM_SENSOR;
+	ov2680->sd.flags = V4L2_SUBDEV_FL_HAS_DEVNODE;
+	ov2680->pad.flags = MEDIA_PAD_FL_SOURCE;
+	ov2680->sd.entity.function = MEDIA_ENT_F_CAM_SENSOR;
 
-	ret = media_entity_pads_init(&sensor->sd.entity, 1, &sensor->pad);
+	ret = media_entity_pads_init(&ov2680->sd.entity, 1, &ov2680->pad);
 	if (ret < 0)
 		return ret;
 
-	ret = devm_v4l2_ctrl_handler_init(sensor->dev, hdl, 11);
+	ret = devm_v4l2_ctrl_handler_init(ov2680->dev, hdl, 11);
 	if (ret)
 		return ret;
 
-	hdl->lock = &sensor->lock;
+	hdl->lock = &ov2680->lock;
 
 	ctrls->vflip = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_VFLIP, 0, 1, 1, 0);
 	ctrls->hflip = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_HFLIP, 0, 1, 1, 0);
@@ -990,10 +990,10 @@ static int ov2680_v4l2_register(struct ov2680_dev *sensor)
 					0, 1023, 1, 250);
 
 	ctrls->link_freq = v4l2_ctrl_new_int_menu(hdl, NULL, V4L2_CID_LINK_FREQ,
-						  0, 0, sensor->link_freq);
+						  0, 0, ov2680->link_freq);
 	ctrls->pixel_rate = v4l2_ctrl_new_std(hdl, NULL, V4L2_CID_PIXEL_RATE,
-					      0, sensor->pixel_rate,
-					      1, sensor->pixel_rate);
+					      0, ov2680->pixel_rate,
+					      1, ov2680->pixel_rate);
 
 	max = OV2680_MAX_VBLANK - OV2680_DEFAULT_HEIGHT;
 	def = OV2680_LINES_PER_FRAME_30FPS - OV2680_DEFAULT_HEIGHT;
@@ -1004,7 +1004,7 @@ static int ov2680_v4l2_register(struct ov2680_dev *sensor)
 	ctrls->hblank = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_HBLANK,
 					  def, def, 1, def);
 
-	ret = v4l2_fwnode_device_parse(sensor->dev, &props);
+	ret = v4l2_fwnode_device_parse(ov2680->dev, &props);
 	if (ret)
 		goto cleanup_entity;
 
@@ -1020,61 +1020,61 @@ static int ov2680_v4l2_register(struct ov2680_dev *sensor)
 	ctrls->link_freq->flags |= V4L2_CTRL_FLAG_READ_ONLY;
 	ctrls->hblank->flags |= V4L2_CTRL_FLAG_READ_ONLY;
 
-	sensor->sd.ctrl_handler = hdl;
+	ov2680->sd.ctrl_handler = hdl;
 
-	ret = v4l2_async_register_subdev(&sensor->sd);
+	ret = v4l2_async_register_subdev(&ov2680->sd);
 	if (ret < 0)
 		goto cleanup_entity;
 
 	return 0;
 
 cleanup_entity:
-	media_entity_cleanup(&sensor->sd.entity);
+	media_entity_cleanup(&ov2680->sd.entity);
 
 	return ret;
 }
 
-static int ov2680_get_regulators(struct ov2680_dev *sensor)
+static int ov2680_get_regulators(struct ov2680_dev *ov2680)
 {
 	int i;
 
 	for (i = 0; i < OV2680_NUM_SUPPLIES; i++)
-		sensor->supplies[i].supply = ov2680_supply_name[i];
+		ov2680->supplies[i].supply = ov2680_supply_name[i];
 
-	return devm_regulator_bulk_get(sensor->dev,
-				       OV2680_NUM_SUPPLIES, sensor->supplies);
+	return devm_regulator_bulk_get(ov2680->dev,
+				       OV2680_NUM_SUPPLIES, ov2680->supplies);
 }
 
-static int ov2680_check_id(struct ov2680_dev *sensor)
+static int ov2680_check_id(struct ov2680_dev *ov2680)
 {
 	u64 chip_id, rev;
 	int ret = 0;
 
-	cci_read(sensor->regmap, OV2680_REG_CHIP_ID, &chip_id, &ret);
-	cci_read(sensor->regmap, OV2680_REG_SC_CMMN_SUB_ID, &rev, &ret);
+	cci_read(ov2680->regmap, OV2680_REG_CHIP_ID, &chip_id, &ret);
+	cci_read(ov2680->regmap, OV2680_REG_SC_CMMN_SUB_ID, &rev, &ret);
 	if (ret < 0) {
-		dev_err(sensor->dev, "failed to read chip id\n");
+		dev_err(ov2680->dev, "failed to read chip id\n");
 		return ret;
 	}
 
 	if (chip_id != OV2680_CHIP_ID) {
-		dev_err(sensor->dev, "chip id: 0x%04llx does not match expected 0x%04x\n",
+		dev_err(ov2680->dev, "chip id: 0x%04llx does not match expected 0x%04x\n",
 			chip_id, OV2680_CHIP_ID);
 		return -ENODEV;
 	}
 
-	dev_info(sensor->dev, "sensor_revision id = 0x%llx, rev= %lld\n",
+	dev_info(ov2680->dev, "sensor_revision id = 0x%llx, rev= %lld\n",
 		 chip_id, rev & 0x0f);
 
 	return 0;
 }
 
-static int ov2680_parse_dt(struct ov2680_dev *sensor)
+static int ov2680_parse_dt(struct ov2680_dev *ov2680)
 {
 	struct v4l2_fwnode_endpoint bus_cfg = {
 		.bus_type = V4L2_MBUS_CSI2_DPHY,
 	};
-	struct device *dev = sensor->dev;
+	struct device *dev = ov2680->dev;
 	struct fwnode_handle *ep_fwnode;
 	struct gpio_desc *gpio;
 	int i, ret;
@@ -1109,37 +1109,37 @@ static int ov2680_parse_dt(struct ov2680_dev *sensor)
 		goto out_free_bus_cfg;
 	}
 
-	sensor->pwdn_gpio = gpio;
+	ov2680->pwdn_gpio = gpio;
 
-	sensor->xvclk = devm_v4l2_sensor_clk_get(dev, "xvclk");
-	if (IS_ERR(sensor->xvclk)) {
-		ret = dev_err_probe(dev, PTR_ERR(sensor->xvclk),
+	ov2680->xvclk = devm_v4l2_sensor_clk_get(dev, "xvclk");
+	if (IS_ERR(ov2680->xvclk)) {
+		ret = dev_err_probe(dev, PTR_ERR(ov2680->xvclk),
 				    "xvclk clock missing or invalid\n");
 		goto out_free_bus_cfg;
 	}
 
-	sensor->xvclk_freq = clk_get_rate(sensor->xvclk);
+	ov2680->xvclk_freq = clk_get_rate(ov2680->xvclk);
 
 	for (i = 0; i < ARRAY_SIZE(ov2680_xvclk_freqs); i++) {
-		if (sensor->xvclk_freq == ov2680_xvclk_freqs[i])
+		if (ov2680->xvclk_freq == ov2680_xvclk_freqs[i])
 			break;
 	}
 
 	if (i == ARRAY_SIZE(ov2680_xvclk_freqs)) {
 		ret = dev_err_probe(dev, -EINVAL,
 				    "unsupported xvclk frequency %d Hz\n",
-				    sensor->xvclk_freq);
+				    ov2680->xvclk_freq);
 		goto out_free_bus_cfg;
 	}
 
-	sensor->pll_mult = ov2680_pll_multipliers[i];
+	ov2680->pll_mult = ov2680_pll_multipliers[i];
 
-	sensor->link_freq[0] = sensor->xvclk_freq / OV2680_PLL_PREDIV0 /
-			       OV2680_PLL_PREDIV * sensor->pll_mult;
+	ov2680->link_freq[0] = ov2680->xvclk_freq / OV2680_PLL_PREDIV0 /
+			       OV2680_PLL_PREDIV * ov2680->pll_mult;
 
 	/* CSI-2 is double data rate, bus-format is 10 bpp */
-	sensor->pixel_rate = sensor->link_freq[0] * 2;
-	do_div(sensor->pixel_rate, 10);
+	ov2680->pixel_rate = ov2680->link_freq[0] * 2;
+	do_div(ov2680->pixel_rate, 10);
 
 	if (!bus_cfg.nr_of_link_frequencies) {
 		dev_warn(dev, "Consider passing 'link-frequencies' in DT\n");
@@ -1147,13 +1147,13 @@ static int ov2680_parse_dt(struct ov2680_dev *sensor)
 	}
 
 	for (i = 0; i < bus_cfg.nr_of_link_frequencies; i++)
-		if (bus_cfg.link_frequencies[i] == sensor->link_freq[0])
+		if (bus_cfg.link_frequencies[i] == ov2680->link_freq[0])
 			break;
 
 	if (bus_cfg.nr_of_link_frequencies == i) {
 		ret = dev_err_probe(dev, -EINVAL,
 				    "supported link freq %lld not found\n",
-				    sensor->link_freq[0]);
+				    ov2680->link_freq[0]);
 		goto out_free_bus_cfg;
 	}
 
@@ -1167,34 +1167,34 @@ out_free_bus_cfg:
 static int ov2680_probe(struct i2c_client *client)
 {
 	struct device *dev = &client->dev;
-	struct ov2680_dev *sensor;
+	struct ov2680_dev *ov2680;
 	int ret;
 
-	sensor = devm_kzalloc_obj(dev, *sensor);
-	if (!sensor)
+	ov2680 = devm_kzalloc_obj(dev, *ov2680);
+	if (!ov2680)
 		return -ENOMEM;
 
-	sensor->dev = &client->dev;
+	ov2680->dev = &client->dev;
 
-	sensor->regmap = devm_cci_regmap_init_i2c(client, 16);
-	if (IS_ERR(sensor->regmap))
-		return PTR_ERR(sensor->regmap);
+	ov2680->regmap = devm_cci_regmap_init_i2c(client, 16);
+	if (IS_ERR(ov2680->regmap))
+		return PTR_ERR(ov2680->regmap);
 
-	ret = ov2680_parse_dt(sensor);
+	ret = ov2680_parse_dt(ov2680);
 	if (ret < 0)
 		return ret;
 
-	ret = ov2680_mode_init(sensor);
+	ret = ov2680_mode_init(ov2680);
 	if (ret < 0)
 		return ret;
 
-	ret = ov2680_get_regulators(sensor);
+	ret = ov2680_get_regulators(ov2680);
 	if (ret < 0) {
 		dev_err(dev, "failed to get regulators\n");
 		return ret;
 	}
 
-	ret = devm_mutex_init(dev, &sensor->lock);
+	ret = devm_mutex_init(dev, &ov2680->lock);
 	if (ret)
 		return ret;
 
@@ -1206,7 +1206,7 @@ static int ov2680_probe(struct i2c_client *client)
 	if (ret < 0)
 		return ret;
 
-	ret = ov2680_check_id(sensor);
+	ret = ov2680_check_id(ov2680);
 	if (ret < 0)
 		goto err_powerdown;
 
@@ -1214,7 +1214,7 @@ static int ov2680_probe(struct i2c_client *client)
 	pm_runtime_get_noresume(&client->dev);
 	pm_runtime_enable(&client->dev);
 
-	ret = ov2680_v4l2_register(sensor);
+	ret = ov2680_v4l2_register(ov2680);
 	if (ret < 0)
 		goto err_pm_runtime;
 
@@ -1237,10 +1237,10 @@ err_powerdown:
 static void ov2680_remove(struct i2c_client *client)
 {
 	struct v4l2_subdev *sd = i2c_get_clientdata(client);
-	struct ov2680_dev *sensor = to_ov2680_dev(sd);
+	struct ov2680_dev *ov2680 = to_ov2680_dev(sd);
 
-	v4l2_async_unregister_subdev(&sensor->sd);
-	media_entity_cleanup(&sensor->sd.entity);
+	v4l2_async_unregister_subdev(&ov2680->sd);
+	media_entity_cleanup(&ov2680->sd.entity);
 
 	/*
 	 * Disable runtime PM. In case runtime PM is disabled in the kernel,
