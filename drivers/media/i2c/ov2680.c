@@ -120,6 +120,35 @@ static const u8 ov2680_pll_multipliers[] = {
 	[OV2680_24_MHZ] = 55,
 };
 
+/* xvclk-rate / OV2680_PLL_PREDIV0 / OV2680_PLL_PREDIV * pll-mult */
+static const s64 ov2680_link_frequencies[] = {
+	[OV2680_19_2_MHZ] = 331200000,
+	[OV2680_24_MHZ] = 330000000,
+};
+
+/* OV2680 supports only 1 lane */
+static const int ov2680_link_freq_lanes_mask[] = {
+	[OV2680_19_2_MHZ] = BIT(1),
+	[OV2680_24_MHZ] = BIT(1),
+};
+
+/* OV2680 uses a 1:1 mapping between xvclk rates and link-frequency */
+static const int ov2680_link_freq_clk_rates_mask[] = {
+	[OV2680_19_2_MHZ] = BIT(OV2680_19_2_MHZ),
+	[OV2680_24_MHZ] = BIT(OV2680_24_MHZ),
+};
+
+struct v4l2_sensor_csi_caps ov2680_csi_caps = {
+	.link_frequencies = ov2680_link_frequencies,
+	.link_freq_lanes_mask = ov2680_link_freq_lanes_mask,
+	.link_freq_clk_rates_mask = ov2680_link_freq_clk_rates_mask,
+	.link_freq_count = ARRAY_SIZE(ov2680_link_frequencies),
+	.extclk_rates = ov2680_xvclk_freqs,
+	.extclk_rates_count = ARRAY_SIZE(ov2680_xvclk_freqs),
+	.extclk_id = "xvclk",
+	.data_lanes_mask = BIT(1),
+};
+
 struct ov2680_ctrls {
 	struct v4l2_ctrl_handler handler;
 	struct v4l2_ctrl *exposure;
@@ -147,13 +176,7 @@ struct ov2680_dev {
 	struct device			*dev;
 	struct v4l2_sensor_data		*sens;
 
-	struct clk			*xvclk;
-	u32				xvclk_freq;
-	u8				pll_mult;
-	s64				link_freq[1];
-	u64				pixel_rate;
 	struct regulator_bulk_data	supplies[OV2680_NUM_SUPPLIES];
-
 	struct gpio_desc		*pwdn_gpio;
 
 	struct ov2680_ctrls		ctrls;
@@ -441,7 +464,7 @@ static int ov2680_enable_streams(struct v4l2_sensor_data *sens,
 	int ret;
 
 	ret = cci_write(sens->regmap, OV2680_REG_PLL_MULTIPLIER,
-			ov2680->pll_mult, NULL);
+			ov2680_pll_multipliers[sens->extclk_rate_index], NULL);
 	if (ret < 0)
 		return ret;
 
@@ -472,7 +495,7 @@ static int ov2680_power_off(struct device *dev)
 {
 	struct ov2680_dev *ov2680 = to_ov2680_dev(dev_get_drvdata(dev));
 
-	clk_disable_unprepare(ov2680->xvclk);
+	clk_disable_unprepare(ov2680->sens->extclk);
 	ov2680_power_down(ov2680);
 	regulator_bulk_disable(OV2680_NUM_SUPPLIES, ov2680->supplies);
 	return 0;
@@ -502,7 +525,7 @@ static int ov2680_power_on(struct device *dev)
 		ov2680_power_up(ov2680);
 	}
 
-	ret = clk_prepare_enable(ov2680->xvclk);
+	ret = clk_prepare_enable(ov2680->sens->extclk);
 	if (ret < 0)
 		goto err_disable_regulators;
 
@@ -829,6 +852,7 @@ static int ov2680_v4l2_register(struct ov2680_dev *ov2680)
 	struct v4l2_sensor_data *sens = ov2680->sens;
 	struct v4l2_fwnode_device_properties props;
 	int def, max, ret = 0;
+	u64 pixel_rate;
 
 	sens->sd.internal_ops = &ov2680_internal_ops;
 
@@ -851,11 +875,19 @@ static int ov2680_v4l2_register(struct ov2680_dev *ov2680)
 	ctrls->gain = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_ANALOGUE_GAIN,
 					0, 1023, 1, 250);
 
-	ctrls->link_freq = v4l2_ctrl_new_int_menu(hdl, NULL, V4L2_CID_LINK_FREQ,
-						  0, 0, ov2680->link_freq);
+	ctrls->link_freq =
+		v4l2_ctrl_new_int_menu(hdl, NULL, V4L2_CID_LINK_FREQ,
+				       __fls(sens->csi_link_freq_mask),
+				       __ffs(sens->csi_link_freq_mask),
+				       ov2680_link_frequencies);
+
+	/* CSI-2 is double data rate, bus-format is 10 bpp */
+	pixel_rate = ov2680_link_frequencies[__ffs(sens->csi_link_freq_mask)];
+	pixel_rate *= 2;
+	do_div(pixel_rate, 10);
+
 	ctrls->pixel_rate = v4l2_ctrl_new_std(hdl, NULL, V4L2_CID_PIXEL_RATE,
-					      0, ov2680->pixel_rate,
-					      1, ov2680->pixel_rate);
+					      0, pixel_rate, 1, pixel_rate);
 
 	max = OV2680_MAX_VBLANK - OV2680_DEFAULT_HEIGHT;
 	def = OV2680_LINES_PER_FRAME_30FPS - OV2680_DEFAULT_HEIGHT;
@@ -933,25 +965,11 @@ static const struct v4l2_sensor_ops ov2680_sensor_ops = {
 
 static int ov2680_parse_dt(struct ov2680_dev *ov2680)
 {
-	struct v4l2_fwnode_endpoint bus_cfg = {
-		.bus_type = V4L2_MBUS_CSI2_DPHY,
-	};
 	struct device *dev = ov2680->dev;
-	struct fwnode_handle *ep_fwnode;
 	struct gpio_desc *gpio;
-	int i, ret;
+	int ret;
 
-	/*
-	 * Sometimes the fwnode graph is initialized by the bridge driver.
-	 * Bridge drivers doing this may also add GPIO mappings, wait for this.
-	 */
-	ep_fwnode = fwnode_graph_get_next_endpoint(dev_fwnode(dev), NULL);
-	if (!ep_fwnode)
-		return dev_err_probe(dev, -EPROBE_DEFER,
-				     "waiting for fwnode graph endpoint\n");
-
-	ret = v4l2_fwnode_endpoint_alloc_parse(ep_fwnode, &bus_cfg);
-	fwnode_handle_put(ep_fwnode);
+	ret = v4l2_sensor_check_hwcfg(ov2680->sens, &ov2680_csi_caps);
 	if (ret)
 		return ret;
 
@@ -968,62 +986,12 @@ static int ov2680_parse_dt(struct ov2680_dev *ov2680)
 	ret = PTR_ERR_OR_ZERO(gpio);
 	if (ret < 0) {
 		dev_dbg(dev, "error while getting reset gpio: %d\n", ret);
-		goto out_free_bus_cfg;
+		return ret;
 	}
 
 	ov2680->pwdn_gpio = gpio;
 
-	ov2680->xvclk = devm_v4l2_sensor_clk_get(dev, "xvclk");
-	if (IS_ERR(ov2680->xvclk)) {
-		ret = dev_err_probe(dev, PTR_ERR(ov2680->xvclk),
-				    "xvclk clock missing or invalid\n");
-		goto out_free_bus_cfg;
-	}
-
-	ov2680->xvclk_freq = clk_get_rate(ov2680->xvclk);
-
-	for (i = 0; i < ARRAY_SIZE(ov2680_xvclk_freqs); i++) {
-		if (ov2680->xvclk_freq == ov2680_xvclk_freqs[i])
-			break;
-	}
-
-	if (i == ARRAY_SIZE(ov2680_xvclk_freqs)) {
-		ret = dev_err_probe(dev, -EINVAL,
-				    "unsupported xvclk frequency %d Hz\n",
-				    ov2680->xvclk_freq);
-		goto out_free_bus_cfg;
-	}
-
-	ov2680->pll_mult = ov2680_pll_multipliers[i];
-
-	ov2680->link_freq[0] = ov2680->xvclk_freq / OV2680_PLL_PREDIV0 /
-			       OV2680_PLL_PREDIV * ov2680->pll_mult;
-
-	/* CSI-2 is double data rate, bus-format is 10 bpp */
-	ov2680->pixel_rate = ov2680->link_freq[0] * 2;
-	do_div(ov2680->pixel_rate, 10);
-
-	if (!bus_cfg.nr_of_link_frequencies) {
-		dev_warn(dev, "Consider passing 'link-frequencies' in DT\n");
-		goto skip_link_freq_validation;
-	}
-
-	for (i = 0; i < bus_cfg.nr_of_link_frequencies; i++)
-		if (bus_cfg.link_frequencies[i] == ov2680->link_freq[0])
-			break;
-
-	if (bus_cfg.nr_of_link_frequencies == i) {
-		ret = dev_err_probe(dev, -EINVAL,
-				    "supported link freq %lld not found\n",
-				    ov2680->link_freq[0]);
-		goto out_free_bus_cfg;
-	}
-
-skip_link_freq_validation:
-	ret = 0;
-out_free_bus_cfg:
-	v4l2_fwnode_endpoint_free(&bus_cfg);
-	return ret;
+	return 0;
 }
 
 static int ov2680_probe(struct i2c_client *client)
